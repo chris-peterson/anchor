@@ -1159,7 +1159,12 @@ established before anything is proposed or written.
   returning once the run is queued shall not be reported as a release.
 - **[RELEASE-16]** Where the version manifest is generated from a canonical
   descriptor, the system shall bump the descriptor and regenerate rather than edit
-  the manifest.
+  the manifest. A plugin manifest for either host (`.claude-plugin/plugin.json`,
+  `.codex-plugin/plugin.json`) shall be read as the version manifest ahead of an
+  auxiliary package manifest, since the host keys the plugin's updates off it,
+  and either one shall defer to a descriptor carrying its own version. If both
+  the Codex manifest and its descriptor omit the version, the system shall
+  continue searching for a version manifest.
 - **[RELEASE-17]** Where the release model is `bump-commit`, the system shall shape
   the bump commit to the repo's prior convention and land it through
   `/anchor:commit` rather than running git commit and push itself.
@@ -1687,7 +1692,13 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   through another plugin's launcher, and shall report `no-verdict` naming the
   missing piece where the viewer is absent or the session cannot be split.
   Reaching into a sibling plugin's file layout couples the review to a path that
-  plugin is free to change.
+  plugin is free to change. In both review modes, when a host reports that
+  the Codex sandbox refused to open the pane, the system shall return
+  `no-verdict` with `raw.exitCode` set to `sandboxed`. The caller shall
+  request permission to rerun the same review outside the sandbox, including
+  for batch reviews. Other pane launch failures shall report `no-pane`.
+  If the editor or viewer ran and exited 125, the system shall report its
+  tool error with exit code 125.
 - **[DIFF-28]** The system shall wait on an open review for as long as the
   reviewer takes, and shall end the wait early only on evidence that no result is
   coming — the pane closing without reporting one. A review is read and typed
