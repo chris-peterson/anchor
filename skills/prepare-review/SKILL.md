@@ -138,7 +138,7 @@ When the target is just the session cwd (no non-cwd repo in play), skip all of t
 
 - **`NEEDS_COMMIT=1`, `NEEDS_BRANCH=0`** — on a feature branch, work uncommitted. Chain into `/anchor:commit`: it runs its flow (tests, staging, message, the visual review) and, on a clean review, commits **and pushes**. Then re-gather.
 - **`NEEDS_BRANCH=1`, `NEEDS_COMMIT=1`** — on the *default* branch, work uncommitted. Still chain into `/anchor:commit` — it detects the default branch, creates the feature branch (named from the subject it drafts), commits onto it, and pushes it. Then re-gather.
-- **`NEEDS_PUSH=1`** — a feature branch with commit(s) ahead of the base branch that were never pushed (e.g. committed with raw `git`). The branch just needs pushing, which is `/anchor:commit`'s job now — chain into it rather than pushing here, then re-gather.
+- **`NEEDS_PUSH=1`** — a feature branch with commit(s) ahead of the base branch that were never pushed (e.g. committed with raw `git`). Pushed is read from the remote a plain `git push` sends the branch to, so a branch on a contributor's fork counts, and Step 4's `--open` opens the CR from the fork. The branch just needs pushing, which is `/anchor:commit`'s job now — chain into it rather than pushing here, then re-gather.
 - **`NEEDS_BRANCH=1`, `NEEDS_COMMIT=0`** — on the default branch with commits that exist only on the local default branch (committed to `main` by habit, never pushed). Move them onto their own branch first, then chain into `/anchor:commit` to push it. Slug the latest subject (`git log -1 --format=%s`, the convention `/anchor:commit` uses), confirm the name with the user, then:
 
   ```bash
@@ -483,6 +483,14 @@ The script puts the Review status section back on a copy of the draft, joined wi
 Report the write as one line once **Label it and set the milestone** below has run — the CR URL, that the description landed, and what the metadata came out as. **No CR to write to** (`skip-deep-links`, or the user picked copy-only): print the body for them to paste into the web UI themselves.
 
 ### Label it and set the milestone
+
+**First, whether the metadata is yours to set.** A contributor can open a CR from a fork, but only someone with triage access to the project (GitHub) or the Developer role on it (GitLab) can label it or attach a milestone. Ask once, with `--repo <path>` when operating against a non-cwd repo:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/forge-triage.sh" --kind cr
+```
+
+`CAN_TRIAGE=0` → skip this step: no listing, no backup, no edit. Say in the write report that the CR carries no labels or milestone because the user's access to the project doesn't let them set either, and a maintainer sets them. `1` or `unknown` → carry on below.
 
 A CR sits in the same triage queues an issue does, so give it the project's own labels and, where one fits, its milestone. Read the project's label set and its open milestones rather than naming one from memory — the listing calls are in the cookbook's "Labels and milestones" — then read what the CR already carries, which is what decides how much of it is yours to set:
 

@@ -706,6 +706,13 @@ glab api -X POST projects/:fullpath/issues \
 glab issue update <iid> --assignee <username>
 ```
 
+**A contributor without triage access can file the issue but not assign it.**
+`gh issue create --assignee @me` creates the issue and then fails the call
+(`ReplaceActorsForAssignable`), and the label passed with it is not applied.
+`scripts/forge-triage.sh` reports `CAN_TRIAGE=0` for that user (READ on GitHub,
+below Planner on GitLab); leave off `--assignee`, `--label`, and `--milestone`,
+and on GitLab the `glab issue update` follow-up.
+
 ## Issue description update from a file
 
 Editing the body of an existing issue, backed up first ("Back up before an
@@ -728,6 +735,13 @@ Applied to an issue when it's filed or updated (the `issue` skill), and to a CR
 once its description lands (`prepare-review`). Read the sets first — both CLIs
 take a **name**, so a value that isn't in the project's set is either an error or
 a brand-new label nobody asked for.
+
+Both skills ask `scripts/forge-triage.sh` before any of this (`--kind cr` from
+`prepare-review`). A contributor it answers `CAN_TRIAGE=0` for can't set a label
+or a milestone, so the skill sets none and says so. GitHub draws the line at
+triage access for an issue and a PR alike. GitLab draws two: Planner for an
+issue, and Developer for an MR, whose outside author can edit its title and
+description but not its assignees, labels, or milestone.
 
 ```bash
 # GitHub — labels, then milestones
