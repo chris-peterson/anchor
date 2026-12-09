@@ -12,9 +12,13 @@ RULES_DIR="$PLUGIN_ROOT/rules"
 
 # Rules reference bundled files as ${CLAUDE_PLUGIN_ROOT}/<path> placeholders;
 # expand them here so the injected text carries real, readable paths.
+# A rule opens with YAML frontmatter (`trigger: always_on`) for harnesses that
+# load rules/*.md natively, such as Antigravity; drop it, and the blank lines
+# after it, so Claude Code sees the rule's body alone.
 printf '# Ambient rules from the anchor plugin\n\n'
 for f in "$RULES_DIR"/*.md; do
   [ -e "$f" ] || break
-  sed "s|\${CLAUDE_PLUGIN_ROOT}|$PLUGIN_ROOT|g" "$f"
+  awk 'NR == 1 && /^---\r?$/ { fm = 1; next } fm && /^---\r?$/ { fm = 0; next } !fm && (body || /[^ \t\r]/) { body = 1; print }' "$f" \
+    | sed "s|\${CLAUDE_PLUGIN_ROOT}|$PLUGIN_ROOT|g"
   printf '\n'
 done
