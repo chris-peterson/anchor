@@ -142,12 +142,11 @@ When the target is just the session cwd (no non-cwd repo in play), skip all of t
 - **`NEEDS_BRANCH=1`, `NEEDS_COMMIT=0`** — on the default branch with commits that exist only on the local default branch (committed to `main` by habit, never pushed). Move them onto their own branch first, then chain into `/anchor:commit` to push it. Slug the latest subject (`git log -1 --format=%s`, the convention `/anchor:commit` uses), confirm the name with the user, then:
 
   ```bash
-  git branch <slug>                    # point the new branch at the current commits
-  git reset --hard origin/<default>    # rewind the local default branch to the remote
-  git switch <slug>                    # continue on the feature branch
+  git switch -c <slug>                       # a new branch at the current commits, now checked out
+  git branch -f <default> origin/<default>   # point the local default branch back at the remote
   ```
 
-  This is safe because the local default branch was only *ahead* of `origin/<default>` — the reset drops those commits from the default branch, but they're preserved on `<slug>`. Now on a feature branch with unpushed commits, chain into `/anchor:commit` to push, then re-gather.
+  Neither command discards anything. `git switch -c` starts `<slug>` at HEAD and leaves the working tree as it is, and `git branch -f` moves a branch that is no longer checked out, so it never touches the tree. Don't reach for `git reset --hard` here: it is a discarding command, and auto mode can block it until it has checked the tree itself, stranding the step with `<slug>` created and the default branch still ahead. Afterwards the commits the default branch held beyond `origin/<default>` live only on `<slug>`, and the local `<default>` matches origin. If `git switch -c` refuses because `<slug>` already exists, nothing has moved yet: ask for another name. Now on a feature branch with unpushed commits, chain into `/anchor:commit` to push, then re-gather.
 
 After the branch/commit/push lands, **re-run the gather script** so it resolves the now-creatable CR:
 

@@ -872,6 +872,57 @@ out=$(bash "$prepare_review_sh" --repo "$repo" --no-open)
   || fail "expected the branch+commit route; got: $out"
 ok "uncommitted work on the default branch still routes rather than exiting"
 
+# --- NEEDS_BRANCH without NEEDS_COMMIT: the skill's move off the default branch
+#
+# Commits made on the default branch and never pushed move onto a feature branch
+# before /anchor:commit pushes it. The move is the skill's own block rather than
+# a script, so the suite runs that block: it has to leave HEAD on the new branch
+# holding those commits and the default branch back at origin's, without a
+# command that discards changes, which auto mode can block partway through and
+# strand the move half done (PREPARE-02b).
+skill_md="$here/../skills/prepare-review/SKILL.md"
+move_block=$(awk '/^- \*\*`NEEDS_BRANCH=1`, `NEEDS_COMMIT=0`\*\*/ { found = 1 }
+  found && /^ *```bash/ { inside = 1; next }
+  inside && /^ *```/ { exit }
+  inside { sub(/#.*/, ""); print }' "$skill_md")
+[[ -n "$move_block" ]] \
+  || fail "no bash block under the NEEDS_BRANCH=1, NEEDS_COMMIT=0 case in $skill_md"
+if grep -Eq 'reset[[:space:]]+--hard|checkout[[:space:]]+(-f|--force|--[[:space:]])|switch[[:space:]].*(-f|--force|--discard-changes)|restore[[:space:]]|clean[[:space:]]+-' <<<"$move_block"; then
+  fail "the move off the default branch runs a discarding command: $move_block"
+fi
+move_block=${move_block//"<slug>"/commit-on-main}
+move_block=${move_block//"<default>"/main}
+
+for host in github.com gitlab.com; do
+  repo="$(make_repo "$host" "default-ahead-$host")"
+  : > "$CR_JSON"
+  git -C "$repo" checkout --quiet main
+  printf 'local\n' > "$repo/local.txt"
+  git -C "$repo" add -A
+  git -C "$repo" commit --quiet -m "Commit on main by habit"
+  ahead_tip="$(git -C "$repo" rev-parse HEAD)"
+  out=$(bash "$prepare_review_sh" --repo "$repo" --no-open)
+  [[ "$(key "$out" NEEDS_BRANCH)" == 1 && "$(key "$out" NEEDS_COMMIT)" == 0 ]] \
+    || fail "$host: expected the move-to-branch route; got: $out"
+
+  (cd "$repo" && bash -e -c "$move_block") >"$work/move.log" 2>&1 \
+    || fail "$host: the skill's move block failed: $(cat "$work/move.log")"
+  [[ "$(git -C "$repo" symbolic-ref --short HEAD)" == commit-on-main ]] \
+    || fail "$host: expected HEAD on the new branch; got $(git -C "$repo" symbolic-ref --short HEAD)"
+  [[ "$(git -C "$repo" rev-parse commit-on-main)" == "$ahead_tip" ]] \
+    || fail "$host: the new branch should hold the unpushed commits"
+  [[ "$(git -C "$repo" rev-parse main)" == "$(git -C "$repo" rev-parse origin/main)" ]] \
+    || fail "$host: the local default branch should be back at origin's"
+  [[ -z "$(git -C "$repo" status --porcelain)" ]] \
+    || fail "$host: the move should leave the tree as it was: $(git -C "$repo" status --porcelain)"
+
+  out=$(bash "$prepare_review_sh" --repo "$repo" --no-open)
+  [[ "$(key "$out" BRANCH)" == commit-on-main && "$(key "$out" NEEDS_BRANCH)" == 0 \
+     && "$(key "$out" NEEDS_PUSH)" == 1 ]] \
+    || fail "$host: after the move, the re-gather should route to the push; got: $out"
+done
+ok "the skill moves unpushed commits off the default branch without discarding, on both forges"
+
 repo="$(make_repo github.com feat-ahead)"
 : > "$CR_JSON"
 gh_pr_json "$(git -C "$repo" rev-parse HEAD)"
