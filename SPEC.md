@@ -1384,6 +1384,14 @@ ranking it, recommending a next step, and flagging stale issues.
   naming the value where it names no commit. The forges match a run's commit on
   the full sha only, so an abbreviated one finds no runs and reads as a commit
   CI never touched.
+- **[CI-17]** Where a pipeline is named by its id, the system shall report or
+  watch that pipeline — its state, page, jobs, commit, and ref — in every mode,
+  without resolving a pipeline from a commit, and shall refuse an argument that
+  would choose a different pipeline rather than ignore either. If the forge
+  knows no pipeline by that id, then the system shall report the forge as
+  unreachable, with its error. A checkout whose HEAD is behind, or has no
+  pipeline, otherwise answers for a pipeline it didn't run, and a watch settles
+  on an older green one while the named one is still running.
 
 ### DIFF — Review integration
 
