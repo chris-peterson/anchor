@@ -190,6 +190,14 @@ GitLab's fast-forward. A squash or a rebase merge lands new commits, and
 GitLab's semi-linear method and a GitHub base requiring up-to-date PRs refuse
 the next CR until it is rebased. `scripts/merge-stack.sh` decides which applies.
 
+A branch that carried a squash-merged CR's commits and went on past them is
+behind a base that already holds most of it, and git can't match the commits to
+the squash by patch, so a plain rebase replays each one into a conflict with its
+own squashed copy. That is git's behavior on both forges, and `/anchor:rebase`
+handles it the same way on each: `scripts/rebase.sh --check` reports the commit
+the base covers through (`LANDED_THROUGH`), and `--from <commit>` replays only
+the commits after it.
+
 ## Defaults `anchor` applies
 
 When `anchor` creates a CR or an issue on your behalf, it applies these defaults.

@@ -26,6 +26,15 @@
 # being where it left the branch below before the cascade moved it), so the
 # commits it shares with the branch below aren't replayed twice.
 #
+# A squash merge lands a branch's first commits as one new commit, so no commit
+# on the base carries the same patch and git replays every one, each conflicting
+# with its own squashed copy. --check finds the commit the base already covers
+# through (LANDED_*, below), and --from <commit> cuts there: the run replays only
+# the commits after it (`--onto origin/<base> <commit>`), through the same lease
+# and confirmations as any other. The script only proposes the cut; dropping a
+# commit is the user's call, since a near match can hide one that changed after
+# the squash.
+#
 # A branch is force-pushed only where origin's copy matched it before the
 # rebase, leased on that commit. Two pushes need the user's yes first, so a run
 # reports them and exits 66 before anything moves: a branch whose CR is marked
@@ -54,6 +63,14 @@
 #                                CR is involved
 #   PUSH_STATE=<unpushed|match|ahead|behind|diverged>   HEAD against origin/<branch>
 #   PUSHED_SHA=<sha>             origin/<branch>, empty on unpushed
+#   LANDED_THROUGH=<sha>         the commit the base already covers through (a
+#                                squash-merged prefix); empty when none is found
+#   LANDED_COUNT, LANDED_REPLAY  commits through it (the cut drops them), and after
+#                                it (the cut replays them)
+#   LANDED_COMMIT=<short sha> <subject>   one line per commit the cut drops, oldest first
+#   LANDED_RESIDUAL_FILES=<a,b>  the branch's files where the base still differs
+#                                from LANDED_THROUGH (edits the squash picked up)
+#   LANDED_RESIDUAL_LINES=<n>    how many lines they differ by
 # A run, --continue, and --abort:
 #   DEFAULT_FF=<fast-forwarded|up-to-date|diverged|absent|refused>
 #                                the local default branch against origin's
@@ -80,7 +97,7 @@
 #
 # Usage:
 #   rebase.sh --check [--onto <branch>] [--repo <path>]
-#   rebase.sh [--cascade] [--allow-ready] [--allow-others] [--onto <branch>] [--repo <path>]
+#   rebase.sh [--cascade | --from <commit>] [--allow-ready] [--allow-others] [--onto <branch>] [--repo <path>]
 #   rebase.sh --continue [--repo <path>]
 #   rebase.sh --abort [--repo <path>]
 
@@ -98,6 +115,7 @@ cascade=0
 allow_ready=0
 allow_others=0
 onto=""
+from=""
 CTX_REPO=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -108,10 +126,14 @@ while [[ $# -gt 0 ]]; do
     --allow-ready)  allow_ready=1; shift ;;
     --allow-others) allow_others=1; shift ;;
     --onto)     onto="${2:?--onto needs a branch}"; onto="${onto#origin/}"; shift 2 ;;
+    --from)     from="${2:?--from needs a commit}"; shift 2 ;;
     --repo)     CTX_REPO="${2:?--repo needs a path}"; shift 2 ;;
     *) echo "rebase.sh: unknown argument: $1" >&2; exit 64 ;;
   esac
 done
+
+[[ -z "$from" || "$mode" == run ]] || { echo "rebase.sh: --from is for a run, not --$mode" >&2; exit 64; }
+[[ -z "$from" || "$cascade" -eq 0 ]] || { echo "rebase.sh: --from cuts the checkout's branch alone; it can't cascade" >&2; exit 64; }
 
 ctx_resolve_repo
 
@@ -263,6 +285,63 @@ resolve_base() {
   behind=$(git rev-list --count "HEAD..origin/${base_branch}" 2>/dev/null || echo 0)
 }
 
+# --- A prefix the base already holds -----------------------------------------------
+#
+# Measured over the files the branch changes, d(c) is how many lines the base's
+# tree differs from the branch's at commit c, d(fork) the same at the fork point,
+# and p(c) how many lines the branch changed from the fork through c. Commits
+# that landed through a squash pull d down: at the last of them the base matches
+# the branch but for the edits the squash picked up, and every commit after it
+# moves the branch away again. The cut is the earliest commit with the smallest
+# d, reported only where d fell below the fork's and the fall is at least half of
+# what the branch changed through that commit, so a commit that happens to match
+# one hunk of the base isn't read as a landed prefix. Changes the base made to
+# files the branch never touched are outside the measure; changes it made to
+# files the branch did touch weigh the same at every commit, so they shift d
+# without moving the cut.
+
+detect_landed() {
+  landed_through=""; landed_count=0; landed_replay=0; landed_residual_files=""; landed_residual_lines=0
+  landed_commits=""
+  local base_ref="refs/remotes/origin/$base_branch" fork paths c d best best_sha="" prefix
+  # Nothing can have landed on a base that hasn't moved; past 200 commits the
+  # walk costs more than the question is worth.
+  [[ "$behind" -gt 0 && "$ahead" -gt 0 && "$ahead" -le 200 ]] || return 0
+  fork=$(git merge-base "$base_ref" HEAD 2>/dev/null) || return 0
+  paths="$(anchor_tmpfile rebase-landed-paths)"
+  git diff --no-renames --name-only "$fork" HEAD > "$paths"
+  if [[ ! -s "$paths" ]]; then rm -f "$paths"; return 0; fi
+
+  # lines_apart <from> <to>: "<lines> <files>" between two commits, over $paths.
+  lines_apart() {
+    git diff --no-renames --numstat "$1" "$2" \
+      | awk -F'\t' 'NR == FNR { want[$0] = 1; next }
+                    ($3 in want) { n += ($1 == "-" ? 1 : $1 + $2); f++ }
+                    END { print n + 0, f + 0 }' "$paths" -
+  }
+
+  best=$(lines_apart "$base_ref" "$fork" | cut -d' ' -f1)
+  local fork_d=$best
+  while IFS= read -r c; do
+    d=$(lines_apart "$base_ref" "$c" | cut -d' ' -f1)
+    if [[ "$d" -lt "$best" ]]; then best=$d; best_sha=$c; fi
+  done < <(git rev-list --reverse --first-parent "$base_ref..HEAD")
+
+  if [[ -n "$best_sha" ]]; then
+    prefix=$(lines_apart "$fork" "$best_sha" | cut -d' ' -f1)
+    if [[ $(( (fork_d - best) * 2 )) -ge "$prefix" ]]; then
+      landed_through=$best_sha
+      landed_count=$(git rev-list --count "$base_ref..$best_sha")
+      landed_replay=$(git rev-list --count "$best_sha..HEAD")
+      landed_residual_lines=$best
+      landed_residual_files=$(git diff --no-renames --name-only "$base_ref" "$best_sha" \
+        | awk 'NR == FNR { want[$0] = 1; next } ($0 in want)' "$paths" - | paste -sd, -)
+      landed_commits=$(git log --reverse --format='%h %s' "$base_ref..$best_sha")
+    fi
+  fi
+  rm -f "$paths"
+}
+
 # --- Fast-forward the local default branch -----------------------------------------
 
 fast_forward_default() {
@@ -352,6 +431,15 @@ write_plan() {
     behind|diverged) die "origin's '$branch' holds commits this checkout lacks ($state); a force-push would drop them" ;;
   esac
 
+  # A cut replays only the commits after it, so the first row's fork is the cut.
+  local cut=-
+  if [[ -n "$from" ]]; then
+    cut=$(sha_of "$from")
+    [[ -n "$cut" ]] || die "'$from' isn't a commit"
+    git merge-base --is-ancestor "$cut" HEAD || die "'$from' isn't on '$branch'"
+    [[ "$cut" != "$(git rev-parse HEAD)" ]] || die "no commit on '$branch' follows '$from', so a cut there would leave nothing to replay"
+  fi
+
   local rows=() confirm=() cr draft author mine
   prev_tip=""
   i=0
@@ -359,7 +447,7 @@ write_plan() {
     if [[ "$i" -eq 0 ]]; then
       if [[ "$cascade" -eq 1 ]]; then onto_ref="refs/remotes/origin/$default_branch"
       else onto_ref="refs/remotes/origin/$base_branch"; fi
-      fork=-
+      fork=$cut
     else
       onto_ref="refs/heads/${branches[$((i - 1))]}"
       fork=$(git merge-base "refs/heads/$b" "$prev_tip")
@@ -520,6 +608,15 @@ case "$mode" in
     echo "VIEWER=$viewer"
     echo "PUSH_STATE=$(push_state HEAD "$branch")"
     echo "PUSHED_SHA=$pushed_sha"
+    detect_landed
+    echo "LANDED_THROUGH=$landed_through"
+    echo "LANDED_COUNT=$landed_count"
+    echo "LANDED_REPLAY=$landed_replay"
+    if [[ -n "$landed_commits" ]]; then
+      while IFS= read -r line; do echo "LANDED_COMMIT=$line"; done <<<"$landed_commits"
+    fi
+    echo "LANDED_RESIDUAL_FILES=$landed_residual_files"
+    echo "LANDED_RESIDUAL_LINES=$landed_residual_lines"
     ;;
 
   run)

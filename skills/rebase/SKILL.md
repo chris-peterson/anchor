@@ -39,6 +39,7 @@ forge cookbook's "Resolving a named target repo" describes).
 | `REBASE_IN_PROGRESS=1`, `PLAN_PENDING=0` | a rebase started outside anchor. Show `git status` and stop |
 | `STACK_LOOKUP_ERROR` | the open-CR listing failed, so the base can't be resolved. Surface it and stop; on an auth failure ask for fresh credentials |
 | `STACK_CHAIN` non-empty | the branch is stacked (see below) |
+| `LANDED_THROUGH` non-empty | the branch's first commits already landed on the base through a squash merge (see below) |
 
 Everything else (uncommitted changes, a branch origin holds newer commits of, a
 branch already up to date) the run itself refuses or reports, so go to Step 2.
@@ -56,14 +57,39 @@ branch whose author isn't `VIEWER` with its owner:
 - **Only `<BRANCH>`**: rebase it onto `origin/<BASE_BRANCH>` as that branch
   stands.
 
+### Commits that already landed
+
+A squash merge lands a branch's commits as one new commit, so git can't tell
+they're already on the base and replays every one, each conflicting with its own
+squashed copy. `LANDED_THROUGH` is the commit the base covers through:
+`LANDED_COMMIT` lines are the `LANDED_COUNT` commits a cut there drops, oldest
+first, and `LANDED_REPLAY` the ones after it that it replays.
+`LANDED_RESIDUAL_FILES` and `LANDED_RESIDUAL_LINES` are where the base still
+differs from that commit: edits the squash picked up, or a dropped commit that
+changed after it, and the replayed commits will conflict against them.
+
+The script only proposes the cut; dropping a commit is the costlier mistake, so
+it's the user's call. Show the commits and the residual, then ask (header
+`Rebase`):
+
+- **Drop the landed commits** (recommended): replay only the `LANDED_REPLAY`
+  commits after `<LANDED_THROUGH>`, so Step 2 adds `--from <LANDED_THROUGH>`.
+- **Rebase the whole branch**: replay every commit, as when nothing has landed.
+
+With `LANDED_REPLAY=0` every commit has landed and there's nothing to rebase:
+say so and stop, since the branch's work is already on its base. When the user
+names the commit to cut at themselves, pass that to `--from` instead. A cut
+rebases this branch alone, so it doesn't combine with a cascade.
+
 ## Step 2: Rebase
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/rebase.sh" [--cascade] [--allow-ready] [--allow-others] [--onto <branch>] [--repo <checkout>]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/rebase.sh" [--cascade | --from <commit>] [--allow-ready] [--allow-others] [--onto <branch>] [--repo <checkout>]
 ```
 
-The script fast-forwards the local default branch to origin's, rebases, and
-force-pushes each branch origin held as it stood, leased on that commit. Read
+The script fast-forwards the local default branch to origin's, rebases (from
+the cut, with `--from`), and force-pushes each branch origin held as it stood,
+leased on that commit; a cut asks the same confirmations as any run. Read
 the exit status and the block:
 
 | Exit / key | What to do with it |

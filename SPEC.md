@@ -968,6 +968,15 @@ the branch is behind.
   the user opened, the system shall ask before anything moves, and after the
   push shall give the user a message for that CR's author, ready to copy, saying
   the branch was rewritten and how to pick it up.
+- **[REBASE-09]** Where the branch's first commits already landed on its base
+  through a squash merge, which git can't match by patch and would replay, each
+  conflicting with its own squashed copy, the system shall report the commit the
+  base covers through, the commits a cut there would drop, and where the base
+  still differs from that commit, and shall ask before dropping them; declined,
+  the whole branch rebases as before. Given a cut point, detected or named by
+  the user, the system shall replay only the commits after it onto the base,
+  force-pushing under the same lease and confirmations as any run (REBASE-05,
+  REBASE-08). A branch with no landed prefix shall rebase with no new question.
 
 ### STACK — Stack
 
