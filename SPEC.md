@@ -2300,9 +2300,11 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   judgment, the system shall announce it from that script, so a run whose skill
   does not reach the end still announces what it did. `cr.updated` is the
   exception: it describes a whole `/anchor:prepare-review` phase (the description
-  write, labels, milestone), so the skill announces it once that phase ends.
-- **[EVENTS-08]** A `/anchor:prepare-review` run shall announce `cr.created` or
-  `cr.updated` and never both.
+  write, labels, milestone), so the skill announces it once that phase ends. The
+  ordering dependency is the exception to that (EVENTS-20).
+- **[EVENTS-08]** For the description, labels, and milestone it sets, a
+  `/anchor:prepare-review` run shall announce `cr.created` or `cr.updated` and
+  never both.
 - **[EVENTS-09]** The system shall announce `commit.pushed` after the push
   rather than after the commit, and shall carry a commit web address naming the
   project as well as the sha, left empty where `origin` is not a forge it can
@@ -2339,6 +2341,14 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   It shall not announce a state it has already announced, and shall treat
   neither "no pipeline yet" nor a failed forge read as a state. A one-shot read
   shall announce nothing.
+- **[EVENTS-20]** When the system sets a CR's ordering dependency on the forge,
+  it shall announce `cr.updated` for that CR from the script that sets it, once
+  per run however many predecessors it linked, including on a CR the same run
+  opened and announced as `cr.created`. A subscriber that read the CR on
+  `cr.created` read it before the dependency existed. Where no link was set
+  (one already existed, the forge refused it or has no API for it, the call
+  failed, or the forge is GitHub, which has no dependency between pull
+  requests), it shall announce nothing for the dependency.
 
 ### RULE — Ambient rules
 

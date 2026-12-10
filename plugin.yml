@@ -37,7 +37,8 @@ events:
       when: >-
         prepare-review opened a change request. Emitted by the script that
         creates it, so it fires whether or not the skill runs to completion. A
-        run announces this or cr.updated, never both.
+        run announces this or cr.updated for the description, never both; an
+        ordering dependency set on the CR afterwards announces cr.updated.
       emitted_by: scripts/prepare-review.sh
       fields:
         uri: the change request's web address
@@ -45,10 +46,13 @@ events:
     - key: cr.updated
       when: >-
         prepare-review changed a change request that already existed. One
-        announcement covers the whole phase — description, labels, milestone,
-        ordering dependency — rather than one per mutation, and a re-run on the
-        same CR fires it again.
-      emitted_by: skills/prepare-review
+        announcement covers the whole phase — description, labels, milestone —
+        rather than one per mutation, and a re-run on the same CR fires it
+        again. Setting an ordering dependency announces it too, once per run
+        and after the link lands, including on a change request the same run
+        just opened: a subscriber read that one on cr.created, before the
+        dependency existed.
+      emitted_by: skills/prepare-review, and scripts/cr-dependency.sh for an ordering dependency it links
       fields:
         uri: the change request's web address
         title:

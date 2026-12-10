@@ -30,7 +30,7 @@ The events, each linkable on its own:
 codes.bridgeai.anchor/cr.created
 ```
 
-prepare-review opened a change request. Emitted by the script that creates it, so it fires whether or not the skill runs to completion. A run announces this or cr.updated, never both.
+prepare-review opened a change request. Emitted by the script that creates it, so it fires whether or not the skill runs to completion. A run announces this or cr.updated for the description, never both; an ordering dependency set on the CR afterwards announces cr.updated.
 
 | Field | Value | Meaning |
 |---|---|---|
@@ -45,14 +45,14 @@ Emitted by `scripts/prepare-review.sh`.
 codes.bridgeai.anchor/cr.updated
 ```
 
-prepare-review changed a change request that already existed. One announcement covers the whole phase — description, labels, milestone, ordering dependency — rather than one per mutation, and a re-run on the same CR fires it again.
+prepare-review changed a change request that already existed. One announcement covers the whole phase — description, labels, milestone — rather than one per mutation, and a re-run on the same CR fires it again. Setting an ordering dependency announces it too, once per run and after the link lands, including on a change request the same run just opened: a subscriber read that one on cr.created, before the dependency existed.
 
 | Field | Value | Meaning |
 |---|---|---|
 | `uri` | always set | the change request's web address |
 | `title` | may be empty | its title, as the forge reports it. Read back rather than set here, so a change request the forge reports without one arrives with the field present and empty. |
 
-Emitted by `skills/prepare-review`.
+Emitted by skills/prepare-review, and scripts/cr-dependency.sh for an ordering dependency it links.
 
 ## `cr.ready` :id=cr-ready
 

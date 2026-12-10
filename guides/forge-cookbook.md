@@ -108,6 +108,13 @@ read the status:
 | `404` | instance predates the `/blocks` API (< 17.5) | fall back to the prose reference |
 | `403` | not Premium/Ultimate, or no permission | fall back to the prose reference |
 
+`/anchor:prepare-review` doesn't make this call inline: `scripts/cr-dependency.sh
+--cr <iid> --on <predecessor>` makes it, reports each predecessor's row of the
+ladder as `DEPENDENCY=<predecessor> <linked|already-linked|no-api|refused|error>`,
+and announces `cr.updated` for the CR on a `201`. A subscriber that read the CR
+on its `cr.created` read it before the dependency existed, so a link set any
+other way leaves that subscriber's record without it.
+
 **GitHub — no native cross-PR dependency exists.** There's nothing to set; the
 ordering lives in the description as a prose reference, which the forge does *not*
 enforce. (GitHub has "blocked by" for issues, not PRs.)
