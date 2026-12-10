@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **The batch of review comments says what will post.** When `/anchor:review` shows the comments it would leave on someone else's CR, each one's location was a note beside the agent's other notes, and in revdiff a note looks just like a comment. Each comment file now opens with a `posts-on:` line giving the file, lines, and side, and the text below `---` is exactly what posts. A reminder on each comment says no note posts. Change `posts-on` to move a comment, and it comes back redrafted at the new lines.
 - **Commit messages and CR descriptions say which tree each sentence describes.** A commit body describes the code before the commit and after it, and anchor drafted both in the present tense, so a sentence about the old code read as a claim about the new code. A commit bumping a Dockerfile's git from 2.39.5 to 2.55.0 said the image "builds git 2.39.5". anchor now writes what was true before the change in the past tense (or after *Before this change, …*), and what the change does and what holds either way in the present. It checks each sentence against the code after the change, and a squash's combined message describes the code before the first commit and after the last. CR descriptions follow the same rule. When anchor fills your team's CR template, the section that explains the problem says the problem is in the code before the change, and sections listing the changes, done-when items, or tests describe the code after it.
 
 ### Fixed
