@@ -11,8 +11,11 @@
 set -euo pipefail
 
 # Hermetic: ignore the user's global/system git config so tool selection is
-# controlled per-case here, not by a global anchor.edit.tool.
+# controlled per-case here, not by a global anchor.edit.tool. VISUAL and EDITOR
+# are rungs of the same editor chain, and most shells export one, so clear them
+# too; the cases that want an editor pass their own.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+unset VISUAL EDITOR
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dispatch="$here/../scripts/review-diff.sh"
