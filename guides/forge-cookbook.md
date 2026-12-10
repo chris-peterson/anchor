@@ -1105,7 +1105,8 @@ glab api "projects/:fullpath/pipelines/<pipeline-id>/jobs?per_page=100" \
 job that the rest of the pipeline waits on, say) rather than the whole pipeline,
 filter the same jobs list by name. Don't hand-write the `until … sleep` loop —
 `pipeline-status.sh --job <name> [--watch]` wraps exactly this, resolving the
-pipeline for the commit (or `--pipeline <id>` to pin it). The underlying calls:
+pipeline for the commit (or reading the one `--pipeline <id>` pins). The
+underlying calls:
 
 ```bash
 # GitHub — jobs in a run, filtered by name (latest attempt if retried).
@@ -1115,6 +1116,24 @@ gh run view <run-id> --json jobs \
 # GitLab — jobs in a pipeline, filtered by name.
 glab api "projects/:fullpath/pipelines/<pipeline-id>/jobs?per_page=100" \
   | jq -c '[ .[] | select(.name == "<job>") ] | sort_by(.id) | last'
+```
+
+**One pipeline by id.** When the id is already known (a pasted URL, another
+repo's pipeline), read it directly rather than resolving one from a commit —
+`pipeline-status.sh --pipeline <id>` does this in every mode, so a stale or
+unrelated checkout's HEAD never answers for it. The two ids are not the same
+thing: GitHub's is one **workflow run**, so the verdict is that run alone, not
+the commit's fold over its workflows; GitLab's is the commit's pipeline. Each
+read carries the pipeline's own commit and ref, which need not be in the local
+checkout. An unknown id is an HTTP 404 on both, a failed call rather than an
+empty answer.
+
+```bash
+# GitHub — one run: status/conclusion, html_url, head_sha, head_branch, name.
+gh api "repos/{owner}/{repo}/actions/runs/<run-id>"
+
+# GitLab — one pipeline: status, web_url, sha, ref.
+glab api "projects/:fullpath/pipelines/<pipeline-id>"
 ```
 
 `glab ci status` / `glab ci get` and `gh run watch` exist for interactive use,
