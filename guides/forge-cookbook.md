@@ -84,13 +84,28 @@ config that points at the consumer), record the ordering on the forge — not on
 in prose — so the two can't merge out of order.
 
 **GitLab — a real, enforced dependency** (Premium/Ultimate; the `/blocks`
-sub-resource, GitLab ≥ 17.5). Mark the dependent MR blocked by its predecessor:
+sub-resource, GitLab ≥ 17.5). `/anchor:prepare-review` sets it, once per
+predecessor, through one script call, the same invocation the skill shows:
 
 ```bash
-glab api -X POST "projects/:fullpath/merge_requests/<iid>/blocks" \
-  -F blocking_merge_request_iid=<predecessor-iid> \
-  -F blocking_project_id=<predecessor-project-id>   # omit when same project
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/cr-dependency.sh" --cr <iid> --on <predecessor> [--on <predecessor>] [--repo <path>]
 ```
+
+`--on` takes the predecessor's iid in this project, or its full reference
+(`<group>/<project>!<iid>`) or URL in another. Under it are two calls: read the
+predecessor's record for its **global** `id` (the `id` field, not the `iid`),
+then mark the dependent MR blocked by that id:
+
+```bash
+glab api "projects/<predecessor-project|:fullpath>/merge_requests/<predecessor-iid>"   # take .id
+glab api -X POST "projects/:fullpath/merge_requests/<iid>/blocks" \
+  -F blocking_merge_request_id=<predecessor-id>
+```
+
+The global id names the predecessor on its own, so a predecessor in another
+project needs no `blocking_project_id`. Don't send `blocking_merge_request_iid`:
+a self-managed GitLab 19.4 Premium instance answered that form with `404` while
+the `id` form set the same link with `201`.
 
 Related endpoints: `GET …/merge_requests/<iid>/blocks` (what this MR waits on),
 `GET …/merge_requests/<iid>/blockees` (what waits on it), `DELETE
@@ -105,15 +120,15 @@ read the status:
 |---|---|---|
 | `201` | dependency created | done |
 | `409` | already linked | treat as success |
-| `404` | instance predates the `/blocks` API (< 17.5) | fall back to the prose reference |
+| `404`, and `GET …/merge_requests/<iid>/blocks` also `404` | instance predates the `/blocks` API (< 17.5) | fall back to the prose reference |
+| `404`, where `GET …/blocks` answers | the API exists and refused the request | surface the error; don't call the order unenforceable |
 | `403` | not Premium/Ultimate, or no permission | fall back to the prose reference |
 
-`/anchor:prepare-review` doesn't make this call inline: `scripts/cr-dependency.sh
---cr <iid> --on <predecessor>` makes it, reports each predecessor's row of the
-ladder as `DEPENDENCY=<predecessor> <linked|already-linked|no-api|refused|error>`,
-and announces `cr.updated` for the CR on a `201`. A subscriber that read the CR
-on its `cr.created` read it before the dependency existed, so a link set any
-other way leaves that subscriber's record without it.
+The script reports each predecessor's row as `DEPENDENCY=<predecessor>
+<linked|already-linked|no-api|refused|error>` and announces `cr.updated` for
+the CR on a `201`. A subscriber that read the CR on its `cr.created` read it
+before the dependency existed, so a link set any other way leaves that
+subscriber's record without it.
 
 **GitHub — no native cross-PR dependency exists.** There's nothing to set; the
 ordering lives in the description as a prose reference, which the forge does *not*
