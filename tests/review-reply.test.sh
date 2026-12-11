@@ -202,7 +202,9 @@ grep -qxF -- "--only=b.txt" "$work/args" || fail "a path changed since the revie
 grep -qxF -- "--only=a.txt" "$work/args" || fail "a path holding a reply is in the tree: $(cat "$work/args")"
 ! grep -qxF -- "--only=c.txt" "$work/args" || fail "a path unchanged since the review stays out, its reply quoted in the context file: $(cat "$work/args")"
 ! grep -qxF REVDIFF_NO_TREE=true "$work/env" || fail "a reply with files beside the context file keeps the tree: $(cat "$work/env")"
-[ "$(head -1 "$work/context")" = '# Add b' ] || fail "the context file opens with the header: $(head -3 "$work/context")"
+[ "$(head -1 "$work/context")" = '# Commit message' ] || fail "the context file opens with the header: $(head -3 "$work/context")"
+[ "$(grep -nx 'Add b' "$work/context" | cut -d: -f1)" -gt "$(grep -n '^╭─ Review' "$work/context" | cut -d: -f1)" ] \
+  || fail "the subject follows the Review box: $(cat "$work/context")"
 [ "$(grep -n '^# Reply to your review$' "$work/context" | cut -d: -f1)" -gt "$(grep -n '^ original change' "$work/context" | cut -d: -f1)" ] \
   || fail "the reply follows the header and its stats: $(cat "$work/context")"
 [ "$(grep -n '^| 4 | ' "$work/context" | cut -d: -f1)" -lt "$(grep -n '^╭─ Review' "$work/context" | cut -d: -f1)" ] \
