@@ -254,12 +254,13 @@ revdiff_header() {
     || printf '/%s\n' "$REVDIFF_CONTEXT_FILE" >> "$exclude"
   body=$(jq -r '.[] | select(.label == "body") | .value' <<<"$review_details_json")
   {
-    # A commit review's headline is what the reviewer is approving, a commit
-    # message, and the message itself goes below the box whole, subject and body
-    # together as it will be committed, so it reads as the message rather than
-    # as the review's own title with prose after the instructions.
+    # A commit review's headline is what the reviewer is approving: the commit,
+    # its changes and its message together. The message goes below the box
+    # under its own heading, whole, subject and body as it will be committed, so
+    # it reads as the message rather than as the review's own title with prose
+    # after the instructions.
     if [[ -n "${message_file:-}" ]]; then
-      printf '# Commit message\n\n'
+      printf '# Commit\n\n'
     else
       printf '# %s\n\n' "$review_title"
     fi
@@ -317,7 +318,7 @@ revdiff_header() {
       [[ -n "$label" ]] && printf '%s: %s\n' "$label" "$value"
     done < <(jq -r '.[] | select(.label | IN("body","repo","branch","on top of","commit","author","base","commits","summary","range","next","opened by") | not)
       | "\(.label)\u001f\(.value | gsub("\n"; " "))"' <<<"$review_details_json")
-    [[ -z "${message_file:-}" ]] || printf '%s\n' "$review_title"
+    [[ -z "${message_file:-}" ]] || printf '## Message\n\n%s\n' "$review_title"
     [[ -z "$body" ]] || printf '\n%s\n' "$body"
     [[ -z "${review_notes_md:-}" || ! -s "${review_notes_md%.md}-context.md" ]] \
       || cat "${review_notes_md%.md}-context.md"

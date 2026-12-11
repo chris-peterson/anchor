@@ -68,7 +68,7 @@ editor's name — `scripts/review/modes/diff.sh` (`review_editor`),
 (`anchor_review_box --editor`), `scripts/review/tools/revdiff.sh`
 (`revdiff_editor_name`), `tests/review-diff.test.sh`. Only the amended IDs were
 read against the source. A review names what it is reviewing: a commit
-review's `(context).md` is titled `Commit message` with the message whole
+review's `(context).md` is titled `Commit`, with the message whole under `Message`
 below the Review box (DIFF-40), and a `--files` draft goes by
 `<ref-or-repo@branch>.<artifact>.md` (DIFF-43) — `scripts/review/tools/revdiff.sh`
 (`revdiff_header`, `revdiff_draft_name`), `tests/review-diff.test.sh`.

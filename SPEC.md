@@ -2044,10 +2044,11 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   the hints, which leaves the box holding the done rows. The box says only what
   the reviewer does in this step, never what follows it. The commit, the
   caller's own details, and the body follow every instruction. A review of a
-  drafted commit message shall be titled `Commit message`, with the message
-  after the instructions whole, subject and body as it will be committed, so
-  the reviewer reads what they are approving as a message rather than as the
-  review's own title with prose after the box. A review
+  commit shall be titled `Commit`, since the reviewer approves its changes and
+  its message together, with the message after the instructions under a
+  `Message` heading, whole, subject and body as it will be committed, so the
+  reviewer reads it as the message rather than as the review's own title with
+  prose after the box. A review
   round's read pass shall carry the same box in the table it writes, saying
   after the note keys that the reviewer need not write the fix and may ask a
   question in a note, its `ZZ` done with nothing to add and its `ZQ` stopping

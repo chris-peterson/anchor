@@ -533,7 +533,9 @@ o=$(REVDIFF_TREE_CAPTURE="$work/x" run --skill commit --local --message-file "$x
 xnotes=$(sed -n 's/^--annotations=//p' "$REVDIFF_ARGS_FILE")
 [ -n "$xnotes" ] || fail "--notes not preloaded: $(cat "$REVDIFF_ARGS_FILE")"
 [ "$(cat "$xnotes")" = "$REVDIFF_STUB_OUTPUT" ] || fail "a note about line 3 is preloaded under line 2: $(cat "$xnotes")"
-grep -qx '# Commit message' "$work/x.context" || fail "a commit review is headed as a commit message: $(cat "$work/x.context" 2>&1)"
+grep -qx '# Commit' "$work/x.context" || fail "a commit review is headed as a commit: $(cat "$work/x.context" 2>&1)"
+[ "$(grep -n '^Add three$' "$work/x.context" | cut -d: -f1)" -gt "$(grep -n '^## Message$' "$work/x.context" | cut -d: -f1)" ] \
+  || fail "the message sits under its own heading: $(cat "$work/x.context" 2>&1)"
 [ "$(grep -n '^Add three$' "$work/x.context" | cut -d: -f1)" -gt "$(grep -n '^╰' "$work/x.context" | tail -1 | cut -d: -f1)" ] \
   || fail "the message, subject first, follows the Review box: $(cat "$work/x.context" 2>&1)"
 [ "$(verdict_of "$o")" = approved ] || fail "a note returned as seeded was read, not feedback: $o"
