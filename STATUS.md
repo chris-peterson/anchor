@@ -49,6 +49,30 @@ Every Partial row is tracked in #179, and the SANITIZE rows in #153.
 
 ## Audit history
 
+### 2026-12-11 — Every review opens in revdiff (CONFIG-15, DIFF-11, DIFF-45)
+
+STATUS.md updated: no IDs added or retired; CONFIG-15 rewritten, DIFF-11,
+DIFF-39, DIFF-40, DIFF-45, DIFF-48 and ISSUES-15 amended, all still Covered. A
+first draft (a new issue body, a CR's first description, release notes on an
+empty baseline) opened in the user's editor, so the one review where a reader
+most often wants to say what to change rather than type it had nowhere to leave
+a note. Every review now opens in `diff`, shown against nothing where there is
+no prior version — `scripts/review-diff.sh` (`subject_default_mode`). Where
+revdiff can't open, a first draft gives way to an `edit` review that can, and
+nothing else does — `scripts/review-diff.sh` (`subject_is_first_draft`,
+`usable_mode`), `tests/review-edit.test.sh`. revdiff runs with the editor an
+`edit` review would open as `EDITOR` and `VISUAL`, so `e` lands in the user's
+configured editor, and a drafted file's Review box names that key by the
+editor's name — `scripts/review/modes/diff.sh` (`review_editor`),
+`scripts/lib/hints.sh` (`anchor_revdiff_hints`), `scripts/lib/verdict.sh`
+(`anchor_review_box --editor`), `scripts/review/tools/revdiff.sh`
+(`revdiff_editor_name`), `tests/review-diff.test.sh`. Only the amended IDs were
+read against the source. A review names what it is reviewing: a commit
+review's `(context).md` is titled `Commit message` with the message whole
+below the Review box (DIFF-40), and a `--files` draft goes by
+`<ref-or-repo@branch>.<artifact>.md` (DIFF-43) — `scripts/review/tools/revdiff.sh`
+(`revdiff_header`, `revdiff_draft_name`), `tests/review-diff.test.sh`.
+
 ### 2026-12-10 — Catch the default branch up before cutting from it (STACK-03a, RULE-06a)
 
 STATUS.md updated: +2 IDs (STACK-03a, RULE-06a, Covered), 420 → 422, 376 → 378

@@ -375,8 +375,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill prepare-review --pro
   --detail branch=<BRANCH> --detail CR=<CR_URL>
 ```
 
-- `REVIEW_MODE=edit` — what an empty `CURRENT_DESC_PATH` gets: no CR holds a description yet, so there is nothing to diff and the draft is all new. It opens in the user's editor and whatever they save *is* the description.
-- `REVIEW_MODE=diff` — the CR already has a description, so the two sides make real hunks; or no editor was reachable and revdiff stood in. It opens in revdiff, the user comments, and you fold the comments in.
+- `REVIEW_MODE=diff` — the default, an empty `CURRENT_DESC_PATH` included. It opens in revdiff, the user comments, and you fold the comments in. A first description shows against nothing, every line added. A file the user edited with `e` comes back in `editedFields` and is already written over the draft.
+- `REVIEW_MODE=edit` — a first description (empty `CURRENT_DESC_PATH`) where revdiff can't open but an editor can (`REVIEW_MODE_CONFIGURED=diff`). It opens in the user's editor and whatever they save *is* the description.
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill prepare-review --mode <REVIEW_MODE> --files \

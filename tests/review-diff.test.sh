@@ -54,7 +54,8 @@ export ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh"
 
 # The stub revdiff is what the launch script runs. It records its argv to
 # $REVDIFF_ARGS_FILE and the REVDIFF_* variables the command sets to
-# $REVDIFF_ENV_FILE, copies the seeded header (--description-file, which the
+# $REVDIFF_ENV_FILE and the editor its `e` would open to $REVDIFF_EDITOR_CAPTURE,
+# copies the seeded header (--description-file, which the
 # adapter deletes on return) to $REVDIFF_DESC_CAPTURE, writes
 # $REVDIFF_STUB_OUTPUT to the --output file the adapter named, and exits
 # $REVDIFF_STUB_RC. It also adds a note on the line of (context).md's Review
@@ -72,6 +73,7 @@ case "${1:-}" in
     [ -n "${REVDIFF_STUB_NO_KEYS:-}" ] \
       || printf '%s\n' '# File/Hunk' 'map n next_item' 'map > next_hunk' 'map [ prev_hunk' \
            '# Annotations' 'map a confirm' 'map enter confirm' 'map A annotate_file' \
+           '# Editor' 'map e open_file_in_editor' \
            '# Quit' 'map q quit' 'map Q discard_quit'
     exit 0 ;;
 esac
@@ -81,6 +83,7 @@ if [ -n "${REVDIFF_ENV_FILE:-}" ]; then
   done > "$REVDIFF_ENV_FILE"
 fi
 [ -n "${REVDIFF_ARGS_FILE:-}" ] && printf '%s\n' "$@" > "$REVDIFF_ARGS_FILE"
+[ -n "${REVDIFF_EDITOR_CAPTURE:-}" ] && printf 'EDITOR=%s\nVISUAL=%s\n' "${EDITOR:-}" "${VISUAL:-}" > "$REVDIFF_EDITOR_CAPTURE"
 out=""
 for a in "$@"; do
   case "$a" in
@@ -530,7 +533,9 @@ o=$(REVDIFF_TREE_CAPTURE="$work/x" run --skill commit --local --message-file "$x
 xnotes=$(sed -n 's/^--annotations=//p' "$REVDIFF_ARGS_FILE")
 [ -n "$xnotes" ] || fail "--notes not preloaded: $(cat "$REVDIFF_ARGS_FILE")"
 [ "$(cat "$xnotes")" = "$REVDIFF_STUB_OUTPUT" ] || fail "a note about line 3 is preloaded under line 2: $(cat "$xnotes")"
-grep -qx '# Add three' "$work/x.context" || fail "the message header rides with the notes: $(cat "$work/x.context" 2>&1)"
+grep -qx '# Commit message' "$work/x.context" || fail "a commit review is headed as a commit message: $(cat "$work/x.context" 2>&1)"
+[ "$(grep -n '^Add three$' "$work/x.context" | cut -d: -f1)" -gt "$(grep -n '^╰' "$work/x.context" | tail -1 | cut -d: -f1)" ] \
+  || fail "the message, subject first, follows the Review box: $(cat "$work/x.context" 2>&1)"
 [ "$(verdict_of "$o")" = approved ] || fail "a note returned as seeded was read, not feedback: $o"
 REVDIFF_STUB_OUTPUT=""
 o=$(run --skill commit --local --message-file "$xmsg" --path a.txt --notes "$xin")
@@ -585,28 +590,47 @@ o=$(run --skill prepare-review --mode diff --files "$work/current.md" "$work/dra
 [ ! -d "$(cat "$cap.pwd")" ] || fail "--files should remove its scratch repo: $(cat "$cap.pwd")"
 ! grep -q -- '--compare-' "$work/files.args" || fail "--files should not use compare mode: $(cat "$work/files.args")"
 grep -qxF -- '--only=(context).md' "$work/files.args" || fail "--files should show the context file: $(cat "$work/files.args")"
-grep -qxF -- '--only=draft.md' "$work/files.args" || fail "--files keeps the right side's name: $(cat "$work/files.args")"
+grep -qxF -- '--only=repo@main.description.md' "$work/files.args" || fail "--files names the draft for the repo, branch, and artifact: $(cat "$work/files.args")"
 grep -qx '# CR description' "$cap.context" || fail "--files header title: $(cat "$cap.context")"
 # shellcheck disable=SC2016
 grep -qxF '`repo` on `feature`' "$cap.context" || fail "--files names the repo it was asked from: $(cat "$cap.context")"
 # shellcheck disable=SC2016
 grep -qF 'next → `>`' "$cap.context" || fail "--files shows the keys: $(cat "$cap.context")"
 [ -z "$(git -C "$repo" status --porcelain)" ] || fail "--files touched the user's repo: $(git -C "$repo" status --porcelain)"
-REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## draft.md:1 (+)\nsay why'
+REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## repo@main.description.md:1 (+)\nsay why'
 o=$(run --skill prepare-review --mode diff --files "$work/current.md" "$work/draft.md"); j=$(json_of "$o")
-[ "$(jq -r '.comments[0] | "\(.file):\(.startLine) \(.body)"' <<<"$j")" = "draft.md:1 say why" ] || fail "--files note: $j"
+[ "$(jq -r '.comments[0] | "\(.file):\(.startLine) \(.body)"' <<<"$j")" = "repo@main.description.md:1 say why" ] || fail "--files note: $j"
 : > "$work/none.md"
 REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT=""
 run --skill issue --mode diff --files "$work/none.md" "$work/draft.md" >/dev/null
 grep -qF '+██' "$cap.context" || fail "--files with no prior version draws the size: $(cat "$cap.context")"
 ok "revdiff: a --files review gets the context file and the keys, in a scratch repo"
 
+# revdiff's `e` opens the editor an `edit` review would (anchor.edit.tool, then
+# git's chain), carried into the pane as EDITOR and VISUAL, and a drafted file's
+# Review box names that key by the editor's own name. A changeset's box leaves
+# it out: its files are edited in the tree after the review, not during it.
+export REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT="" REVDIFF_EDITOR_CAPTURE="$work/editor.env"
+o=$( cd "$repo" && GIT_EDITOR='/opt/tools/hx' bash "$dispatch" --skill issue --files "$work/none.md" "$work/draft.md" )
+[ "$(verdict_of "$o")" = approved ] || fail "a first draft reviews in revdiff and approves: $o"
+grep -qxF 'EDITOR=/opt/tools/hx' "$work/editor.env" || fail "revdiff's e should open the resolved editor: $(cat "$work/editor.env")"
+grep -qxF 'VISUAL=/opt/tools/hx' "$work/editor.env" || fail "and VISUAL agrees with it: $(cat "$work/editor.env")"
+# shellcheck disable=SC2016
+grep -qE -- '^│ `e`   edit this file in hx +│$' "$cap.context" || fail "a draft's box names the editor key: $(cat "$cap.context")"
+( cd "$repo" && GIT_EDITOR='code --wait' bash "$dispatch" --skill issue --files "$work/none.md" "$work/draft.md" ) >/dev/null
+# shellcheck disable=SC2016
+grep -qE -- '^│ `e`   edit this file in code +│$' "$cap.context" || fail "the editor is named without its flags: $(cat "$cap.context")"
+( cd "$repo" && GIT_EDITOR='/opt/tools/hx' bash "$dispatch" --previous ) >/dev/null
+! grep -q 'edit this file' "$cap.context" || fail "a changeset's box has no editor key: $(cat "$cap.context")"
+unset REVDIFF_EDITOR_CAPTURE
+ok "revdiff: e opens the resolved editor, and a drafted file's box names it"
+
 # --name gives the file the reviewed object's reference, and a note on it comes
 # back under that name.
-REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## acme#7.md:1 (+)\nsay why'
+REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## acme#7.issue-body.md:1 (+)\nsay why'
 o=$(run --skill issue --mode diff --files "$work/current.md" "$work/draft.md" --name 'acme#7'); j=$(json_of "$o")
-grep -qxF -- '--only=acme#7.md' "$work/files.args" || fail "--name should name the file: $(cat "$work/files.args")"
-[ "$(jq -r '.comments[0] | "\(.file):\(.startLine) \(.body)"' <<<"$j")" = "acme#7.md:1 say why" ] || fail "--name note: $j"
+grep -qxF -- '--only=acme#7.issue-body.md' "$work/files.args" || fail "--name and the artifact should name the file: $(cat "$work/files.args")"
+[ "$(jq -r '.comments[0] | "\(.file):\(.startLine) \(.body)"' <<<"$j")" = "acme#7.issue-body.md:1 say why" ] || fail "--name note: $j"
 rc=0; run --mode diff --files "$work/current.md" "$work/draft.md" --name 'group/acme#7' >/dev/null 2>&1 || rc=$?
 [ "$rc" = 64 ] || fail "--name holding a / should exit 64, got $rc"
 unset REVDIFF_TREE_CAPTURE REVDIFF_ARGS_FILE

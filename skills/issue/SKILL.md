@@ -200,7 +200,7 @@ Where the user asked only for the text, to paste into the web UI themselves, not
 
 ### Open the review
 
-Which mode takes the draft follows the subject. Filing a new issue leaves `<current-path>` empty, so the body is all new and `edit` mode takes it: it opens in the user's editor, and whatever they save *is* the body. Updating an existing issue has a current body to diff against, so `diff` mode takes it, in [revdiff](https://revdiff.com), and the user comments where you fold the comments in. An editor with nowhere to open gives way to `diff`.
+The draft opens in `diff` mode, in [revdiff](https://revdiff.com), whether you're filing or updating: the user comments and you fold the comments in. Filing a new issue leaves `<current-path>` empty, so the body shows against nothing, every line added; updating one diffs against the current body. A file the user edited with `e` comes back in `editedFields`, already written over the draft. A new body whose revdiff can't open gives way to `edit` where an editor can (`REVIEW_MODE_CONFIGURED=diff`): it opens in the user's editor, and whatever they save *is* the body.
 
 Run it as the review loop in `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` describes (probe, background launch, manifest, chat feedback while it's open, reading the verdict), opening the current body vs. the draft (when updating) or the draft alone. Pass the Step 5 labels and milestone as details, so the review shows the metadata it approves along with the body (`none` where Step 5 settled on none):
 
