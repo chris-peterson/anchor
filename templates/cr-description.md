@@ -73,6 +73,18 @@ Three patterns that pad Context without informing it:
 
 Padding Context to feel substantive is a failure mode, not thoroughness.
 
+**Mark which tree each sentence describes.** A description spans the target
+branch as it is and as it will be once the CR merges, and its tense says which,
+by the rule a commit body follows
+([Tense in the body](/templates/commit-message?id=tense-in-the-body)): past
+tense, or a *"Before this change, …"* marker, for the tree the CR changes;
+present for what the CR does and for what holds on both sides. Read each
+sentence against the tree after the merge; one that's false there describes the
+before-state and has to say so. That holds in every section below, and the
+composition rules under
+[Honoring a project's forge template](#honoring-a-projects-forge-template) carry
+it into a team's own headings.
+
 **A visual change puts its screenshots at the end of Context**, before the Review
 guide. When the change is to rendered output, the before/after is how the reviewer
 learns what changed, so it goes where they read first rather than after the
@@ -242,6 +254,26 @@ When a template is found:
 
 - **Fill the sections it defines** with `anchor`'s prose, mapping `anchor`'s
   Context and Review guide into whatever headings the template provides.
+- **Context's framing goes wherever its content does.** Context names the change
+  in its first paragraph, so each sentence in it reads relative to the change. A
+  template that asks for the problem in one section and the fix, a done-when
+  checklist, or test coverage in others gives a sentence nothing to read against,
+  so the tense has to carry it (*Mark which tree each sentence describes*,
+  under Context above):
+  - The section that receives the *why* names the change and marks the
+    before-state: *"Before this change, …"*, or the past tense.
+  - Sections that describe the result (a changes list, done-when items, test
+    coverage) describe the tree after the change, the way a commit subject
+    completes *"If applied, this commit will…"*.
+
+  No present-tense sentence about the before-state goes unmarked, whichever
+  heading it lands under.
+  - Bad: **Problem** *"The image builds git 2.39.5, and the CLI's postinstall
+    exits 1 below 2.41.0."* **Changes** *"The image builds git 2.55.0."* Both
+    read as the target branch after the merge, and they contradict each other.
+  - Better: **Problem** *"Before this change, the image built git 2.39.5, and
+    the CLI's postinstall exits 1 below 2.41.0."* **Changes** *"The image builds
+    git 2.55.0."*
 - **Preserve the *reviewer-facing* structure verbatim — strip the *author-facing*
   scaffolding.** The test for every template line: is it there for the reviewer,
   or to guide *you* while authoring?

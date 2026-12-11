@@ -147,6 +147,8 @@ Write the message following the format in `${CLAUDE_PLUGIN_ROOT}/templates/commi
 
 Keep the body free of loaded framing — temporal blame, size-minimizers, self-congratulatory adverbs, defensive softeners. The tone discipline lives in `${CLAUDE_PLUGIN_ROOT}/guides/loaded-framing.md` (shared with `prepare-review` and `issue`); consult it while drafting.
 
+**Mark which tree each body sentence describes.** The body spans the tree before the commit and the tree after it: past tense for the before-state, present for what the commit does and for what holds on both sides, so a change that replaces a value puts the old value in the past and the new one in the present. Before the message goes to Step 5, read each sentence against the tree after the commit; one that's false there describes the old state and needs the past tense or a *Before this change* marker. The rule and a worked pair are the template's *Tense in the body*.
+
 ### Honor `anchor.*` config
 
 `ANCHOR_CONFIG` from Step 1's block holds the `anchor.*` keys as JSON (`{}` when none); the names come back lowercased (`anchor.worktrackerbaseuri`) — match case-insensitively. Apply the keys relevant to a commit; absent keys keep `anchor`'s defaults — never invent a value:
@@ -221,7 +223,7 @@ If recommending squash:
 1) **Squash into "[PRIOR_SUBJECT]"** _(* recommended)_
 2) **New commit**
 
-Record the choice (new commit vs squash) and proceed to Step 5; the review runs before either is executed. **On squash, rewrite the message file now** as one message covering both the prior commit and the staged changes, so the text Step 5 shows is the text Step 6 commits.
+Record the choice (new commit vs squash) and proceed to Step 5; the review runs before either is executed. **On squash, rewrite the message file now** as one message covering both the prior commit and the staged changes, so the text Step 5 shows is the text Step 6 commits. Its before-state is the tree before the prior commit, and its after-state the tree with both changes; the tree in between never reaches the branch, so the message doesn't describe it (the template's *Tense in the body*).
 
 ## Step 5: Review the pending changeset
 

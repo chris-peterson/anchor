@@ -177,6 +177,14 @@ behavior, not an independent authority — review them against the source.
   session staged shall not change this route.
 - **[COMMIT-06]** The system shall write the commit message per the commit-message
   template, spending effort on the why rather than the how.
+- **[COMMIT-06a]** The system shall write the body in the tense of the tree each
+  sentence describes: past for the tree before the commit, present for what the
+  commit does and for what holds on both sides, so a change that replaces a value
+  puts the old value in the past and the new one in the present. A sentence false
+  on the tree after the commit shall be in the past tense or marked as describing
+  the before-state. A squash's or an amend's combined message shall take the tree
+  before the commit it rewrites as its before-state and shall not describe the
+  tree in between.
 - **[COMMIT-07]** While HEAD is the default branch, the system shall offer to
   create a feature branch (slugged from the subject) before committing rather
   than commit directly to the default branch.
@@ -389,6 +397,15 @@ check.
 - **[PREPARE-08]** The system shall draft the description leading with why, for a
   reader unfamiliar with the system, using the canonical section headings
   verbatim.
+- **[PREPARE-08a]** The system shall write the description in the tense of the
+  tree each sentence describes, as a commit body does (COMMIT-06a), with the
+  target branch after the merge as the after-state. Where the description is
+  composed into a project's own template, the section receiving the why shall
+  mark the before-state, and sections describing the result (a changes list,
+  done-when items, test coverage) shall describe the tree after the change, so no
+  present-tense sentence about the before-state goes unmarked in any section.
+  Marking the before-state shall not count as framing the change by what it
+  replaces.
 - **[PREPARE-09]** Before drafting Context, the system shall run an anti-recency
   check dispositioning recent iterations as centerpiece, footnote, or cut.
 - **[PREPARE-10]** The system shall deep-link Review-guide references to the specific
