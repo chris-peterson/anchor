@@ -345,28 +345,7 @@ detect_landed() {
 # --- Fast-forward the local default branch -----------------------------------------
 
 fast_forward_default() {
-  local local_sha remote_sha
-  local_sha=$(sha_of "refs/heads/$default_branch")
-  remote_sha=$(sha_of "refs/remotes/origin/$default_branch")
-  if [[ -z "$local_sha" || -z "$remote_sha" ]]; then
-    default_ff=absent
-  elif [[ "$local_sha" == "$remote_sha" ]]; then
-    default_ff=up-to-date
-  elif ! git merge-base --is-ancestor "$local_sha" "$remote_sha"; then
-    default_ff=diverged
-  elif [[ "$on_default" -eq 1 ]]; then
-    if git merge --ff-only --quiet "origin/$default_branch" >/dev/null 2>&1; then
-      default_ff=fast-forwarded
-    else
-      default_ff=refused
-    fi
-  elif git branch -f "$default_branch" "origin/$default_branch" >/dev/null 2>&1; then
-    default_ff=fast-forwarded
-  else
-    # git refuses to move a branch checked out in another worktree.
-    default_ff=refused
-  fi
-  echo "DEFAULT_FF=$default_ff"
+  echo "DEFAULT_FF=$(anchor_ff_default "$default_branch" "$on_default")"
 }
 
 # --- Who owns what ------------------------------------------------------------------

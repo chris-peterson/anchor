@@ -229,4 +229,96 @@ for c in 'gh pr edit 58 --add-label docs' 'echo "gh pr create"' 'gh pr view 58' 
 done
 rm -r "$nojq"
 
+# --- route-branch: a cut from a default branch behind origin's ------------------
+# A real checkout whose origin gained a commit it hasn't fetched, so the hook's
+# own fetch is what shows main behind. Each case starts from that state.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+bw=$(mktemp -d)
+git init --quiet --bare -b main "$bw/origin.git"
+git init --quiet -b main "$bw/up"
+git -C "$bw/up" -c user.name=T -c user.email=t@e commit --quiet --allow-empty -m seed
+git -C "$bw/up" remote add origin "$bw/origin.git"
+git -C "$bw/up" push --quiet origin main
+git clone --quiet "$bw/origin.git" "$bw/repo" 2>/dev/null
+git -C "$bw/repo" branch --quiet feat
+git -C "$bw/up" -c user.name=T -c user.email=t@e commit --quiet --allow-empty -m upstream
+git -C "$bw/up" push --quiet origin main
+seed=$(git -C "$bw/repo" rev-parse main)
+# Put origin/main back where the clone first saw it, so only a fetch finds the new commit.
+behind_origin() { git -C "$bw/repo" update-ref refs/remotes/origin/main "$seed"; }
+
+run_in() {
+  jq -n --arg c "$2" --arg d "$1" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}' | bash "$hook"
+}
+# branch_denies <cwd> <command> <what the reason passes stack.sh new>
+branch_denies() {
+  local dir=$1 cmd=$2 want=$3 out reason
+  behind_origin
+  out=$(run_in "$dir" "$cmd")
+  [[ "$(jq -r .hookSpecificOutput.permissionDecision <<<"$out" 2>/dev/null)" == deny ]] \
+    || fail "expected a route-branch deny for: $cmd -> $out"
+  reason=$(jq -r .hookSpecificOutput.permissionDecisionReason <<<"$out")
+  [[ "$reason" == '[anchor:route-branch]'* ]] || fail "reason lacks the marker: $reason"
+  [[ "$reason" == *'1 commit behind origin/main'* ]] || fail "reason doesn't say how far behind: $reason"
+  [[ "$reason" == *"scripts/stack.sh\" new $want\`"* ]] \
+    || fail "reason doesn't name the script with '$want': $reason"
+  ok "denies (route-branch): $cmd"
+}
+branch_passes() {
+  local dir=$1 cmd=$2 out
+  behind_origin
+  out=$(run_in "$dir" "$cmd")
+  [[ -z "$out" ]] || fail "expected no output for: $cmd -> $out"
+  ok "passes (route-branch): $cmd"
+}
+
+git -C "$bw/repo" checkout --quiet main
+branch_denies "$bw/repo" 'git checkout -b topic' 'topic'
+branch_denies "$bw/repo" 'git switch -c topic' 'topic'
+branch_denies "$bw/repo" 'git switch --create topic' 'topic'
+branch_denies "$bw/repo" 'git checkout -B topic HEAD' 'topic'
+branch_denies "$bw/repo" 'git branch topic' 'topic'
+branch_denies "$bw/repo" 'git status && git switch -c "topic"' 'topic'
+git -C "$bw/repo" checkout --quiet feat
+branch_denies "$bw/repo" 'git switch -c topic main' 'topic --from-default'
+branch_denies "$bw/repo" 'git checkout --no-track -b topic main' 'topic --from-default'
+branch_denies "$bw" "git -C $bw/repo switch -c topic main" "topic --from-default --repo $bw/repo"
+[[ -z "$(git -C "$bw/repo" branch --list topic)" ]] || fail "route-branch: a deny still cut the branch"
+ok "a deny cuts nothing"
+
+branch_passes "$bw/repo" 'git switch -c topic'             # on feat: a stack, rebase's concern
+branch_passes "$bw/repo" 'git switch -c topic feat'
+branch_passes "$bw/repo" 'git switch -c topic origin/main' # fresh once the hook fetched
+[[ "$(git -C "$bw/repo" rev-parse origin/main)" == "$(git -C "$bw/up" rev-parse main)" ]] \
+  || fail "route-branch: a cut from origin/main wasn't fetched first"
+ok "a cut from origin/main is fetched before it passes"
+branch_passes "$bw/repo" 'git checkout main && git pull -p && git checkout -b topic'
+branch_passes "$bw/repo" 'git branch -d old'
+branch_passes "$bw/repo" 'git branch --show-current'
+branch_passes "$bw/repo" 'git checkout --orphan pages'
+branch_passes "$bw/repo" 'git switch main'
+branch_passes "$bw/repo" 'git switch -c "$name" main'
+git -C "$bw/repo" checkout --quiet main
+branch_passes "$bw/repo" 'echo "git checkout -b topic"'
+branch_passes "$bw" 'git checkout -b topic' # not a repo
+
+git -C "$bw/repo" fetch --quiet origin
+git -C "$bw/repo" merge --quiet --ff-only origin/main
+out=$(run_in "$bw/repo" 'git checkout -b topic')
+[[ -z "$out" ]] || fail "route-branch: a current main was denied: $out"
+ok "passes (route-branch): a cut from a main that is current"
+
+# Unpushed work on a main that is also behind: the switch moving it off main
+# (prepare-review's) is work leaving the default branch, not a stale cut.
+mine=$(git -C "$bw/repo" -c user.name=T -c user.email=t@e commit-tree -p "$seed" -m mine "$seed^{tree}")
+git -C "$bw/repo" update-ref refs/heads/main "$mine"
+branch_passes "$bw/repo" 'git switch -c move-off-main'
+
+git -C "$bw/repo" update-ref refs/heads/main "$seed"
+git -C "$bw/repo" remote set-url origin "$bw/missing.git"
+out=$(run_in "$bw/repo" 'git checkout -b topic')
+[[ -z "$out" ]] || fail "route-branch: a failed fetch was denied: $out"
+ok "passes (route-branch): a fetch that fails"
+rm -rf "$bw"
+
 echo "PASS"
