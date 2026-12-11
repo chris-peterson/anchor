@@ -347,6 +347,14 @@ check.
   reported only in the block can be summarized into "that step was moot" and
   passed over — which drops the CR from the chain silently, with the steps after
   it (a merge, a release) still running.
+- **[PREPARE-02b]** If HEAD is the default branch with commits origin lacks and
+  no uncommitted work, then the system shall move those commits onto a new
+  feature branch, named with the user's confirmation and checked out, and point
+  the local default branch at origin's, before directing the user to
+  `/anchor:commit` to push it. Neither move shall run a command that discards
+  working-tree changes: a harness that blocks such a command until it has checked
+  the tree itself would stop the step half done, with the feature branch created
+  and the default branch still ahead.
 - **[PREPARE-03]** When the author approves the drafted description, the system shall
   open a draft CR against the already-pushed branch carrying that approved text, and
   shall not push. The description is complete before the CR exists — the Review
