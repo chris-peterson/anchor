@@ -132,6 +132,8 @@ out="$(run "$repo" --check)"
 [[ "$(key "$out" PUSH_STATE)" == match && "$(key "$out" PUSHED_SHA)" == "$(git -C "$repo" rev-parse HEAD)" ]] \
   || fail "a branch pushed as it stands reads as match: $out"
 [[ "$(git -C "$repo" rev-parse main)" != "$(origin_sha "$repo" main)" ]] || fail "--check must not move main"
+[[ -z "$(key "$out" LANDED_THROUGH)" && "$(key "$out" LANDED_COUNT)" == 0 && -z "$(key "$out" LANDED_COMMIT)" ]] \
+  || fail "a branch none of whose commits landed has no landed prefix: $out"
 ok "--check reads the base and push state, and moves nothing"
 
 commit_file "$repo" b.txt
@@ -206,6 +208,8 @@ reset_forge
 repo="$(make_repo github.com gh-conflict)"
 peer_push "$repo" main a.txt "main side"
 head_before="$(git -C "$repo" rev-parse HEAD)"
+[[ -z "$(key "$(run "$repo" --check)" LANDED_THROUGH)" ]] \
+  || fail "a base that changed the branch's file its own way is not a landed prefix"
 run_status "$repo"
 [[ "$status" -eq 75 && "$(key "$out" REBASE_STATUS)" == conflict && "$(key "$out" CONFLICT_FILES)" == a.txt && "$(key "$out" CONFLICT_BRANCH)" == feat ]] \
   || fail "a conflict should stop with exit 75 naming the file (status $status): $out"
@@ -225,6 +229,97 @@ run_status "$repo" --continue
 git -C "$repo" fetch --quiet origin
 [[ "$(git -C "$repo" show origin/feat:a.txt)" == "both sides" ]] || fail "the resolution should be what was pushed"
 ok "--continue stages the resolution, finishes, and pushes"
+
+# --- A prefix that landed through a squash merge ------------------------------------
+
+# squash_repo <host> <name>: feat carries three commits (a.txt, its rewrite, and
+# c.txt) that origin's main then took as one squash commit with an extra edit to
+# a.txt, plus a fourth commit of new work pushed after the squash. Git can't
+# match the three to the squash by patch id, so a plain rebase replays them all.
+squash_repo() {
+  local repo peer
+  repo="$(make_repo "$1" "$2")"
+  peer="$repo-peer"
+  commit_file "$repo" a.txt "a v2"
+  commit_file "$repo" c.txt
+  git -C "$repo" push --quiet origin feat
+  git -C "$peer" fetch --quiet origin
+  git -C "$peer" checkout --quiet main
+  git -C "$peer" merge --quiet --squash origin/feat >/dev/null 2>&1
+  printf 'squash edit\n' >> "$peer/a.txt"
+  git -C "$peer" add -A
+  git -C "$peer" commit --quiet -m "Land feat (#5)"
+  git -C "$peer" push --quiet origin main
+  commit_file "$repo" new.txt
+  git -C "$repo" push --quiet origin feat
+  echo "$repo"
+}
+
+reset_forge
+repo="$(squash_repo github.com gh-squash)"
+landed="$(git -C "$repo" rev-parse feat~1)"
+out="$(run "$repo" --check)"
+[[ "$(key "$out" LANDED_THROUGH)" == "$landed" && "$(key "$out" LANDED_COUNT)" == 3 && "$(key "$out" LANDED_REPLAY)" == 1 ]] \
+  || fail "--check should name the last commit the squash covers: $out"
+[[ "$(key "$out" LANDED_COMMIT | wc -l | tr -d ' ')" == 3 && "$(key "$out" LANDED_COMMIT | head -1)" == *"Change a.txt" ]] \
+  || fail "--check should list the commits a cut drops, oldest first: $out"
+[[ "$(key "$out" LANDED_RESIDUAL_FILES)" == a.txt && "$(key "$out" LANDED_RESIDUAL_LINES)" == 1 ]] \
+  || fail "--check should name the edit the squash picked up: $out"
+ok "--check finds the commits a squash merge landed, and the edit it picked up"
+
+head_before="$(git -C "$repo" rev-parse HEAD)"
+run_status "$repo"
+[[ "$status" -eq 75 && "$(key "$out" CONFLICT_FILES)" == a.txt ]] \
+  || fail "without a cut, the landed commits replay and conflict with their squash (status $status): $out"
+run_status "$repo" --abort
+[[ "$status" -eq 0 && "$(git -C "$repo" rev-parse HEAD)" == "$head_before" ]] || fail "--abort: $out"
+ok "declining the cut rebases the whole branch as before"
+
+run_status "$repo" --from "$(git -C "$repo" rev-parse origin/main)"
+[[ "$status" -eq 1 && "$(key "$out" REBASE_ERROR)" == *"isn't on 'feat'"* ]] || fail "--from off the branch: $out"
+run_status "$repo" --from HEAD
+[[ "$status" -eq 1 && "$(key "$out" REBASE_ERROR)" == *"nothing to replay"* ]] || fail "--from at the tip: $out"
+run_status "$repo" --from nope
+[[ "$status" -eq 1 && "$(key "$out" REBASE_ERROR)" == *"isn't a commit"* ]] || fail "--from not a commit: $out"
+set +e; (cd "$repo" && bash "$rebase_sh" --cascade --from "$landed") >/dev/null 2>&1; status=$?; set -e
+[[ "$status" -eq 64 ]] || fail "--from with --cascade is a usage error (status $status)"
+set +e; (cd "$repo" && bash "$rebase_sh" --check --from "$landed") >/dev/null 2>&1; status=$?; set -e
+[[ "$status" -eq 64 ]] || fail "--from with --check is a usage error (status $status)"
+[[ "$(git -C "$repo" rev-parse HEAD)" == "$head_before" ]] || fail "a refused cut must not rewrite the branch"
+ok "a cut off the branch, at its tip, or in a cascade is refused before anything moves"
+
+run_status "$repo" --from "$landed"
+[[ "$status" -eq 0 && "$(key "$out" REBASE_STATUS)" == "done" && "$(key "$out" RESULT)" == feat:rebased:pushed ]] \
+  || fail "a cut should replay only the new work and push (status $status): $out"
+git -C "$repo" fetch --quiet origin
+[[ "$(git -C "$repo" rev-parse origin/feat~1)" == "$(git -C "$repo" rev-parse origin/main)" ]] \
+  || fail "only the commit after the cut should sit on origin/main"
+[[ "$(git -C "$repo" show origin/feat:a.txt)" == "$(git -C "$repo" show origin/main:a.txt)" ]] \
+  || fail "the squash's version of a landed file should stand"
+git -C "$repo" cat-file -e origin/feat:new.txt || fail "the new work should be on the pushed branch"
+ok "--from replays only the commits after the cut, and force-pushes them"
+
+# A cut on GitLab, under a ready MR someone else opened.
+
+reset_forge
+repo="$(squash_repo gitlab.com gl-squash)"
+printf '{"web_url":"https://gitlab.com/example/repo/-/merge_requests/6","iid":6,"draft":false,"target_branch":"main","state":"opened","author":{"username":"alice"}}\n' > "$CR_JSON"
+out="$(run "$repo" --check)"
+landed="$(key "$out" LANDED_THROUGH)"
+[[ "$(key "$out" FORGE)" == gitlab && "$landed" == "$(git -C "$repo" rev-parse feat~1)" ]] \
+  || fail "a GitLab branch's landed prefix: $out"
+head_before="$(git -C "$repo" rev-parse HEAD)"
+run_status "$repo" --from "$landed"
+[[ "$status" -eq 66 && "$(key "$out" CONFIRM_READY)" == feat:6 && "$(key "$out" CONFIRM_OTHERS)" == feat:6:alice ]] \
+  || fail "a cut over a ready MR someone else opened needs both yeses (status $status): $out"
+[[ "$(git -C "$repo" rev-parse HEAD)" == "$head_before" ]] || fail "nothing should move before the yes"
+run_status "$repo" --from "$landed" --allow-ready --allow-others
+[[ "$status" -eq 0 && "$(key "$out" RESULT)" == feat:rebased:pushed && "$(key "$out" NOTIFY)" == feat:6:alice ]] \
+  || fail "a cut, once allowed, pushes and names the owner (status $status): $out"
+git -C "$repo" fetch --quiet origin
+[[ "$(git -C "$repo" rev-parse origin/feat~1)" == "$(git -C "$repo" rev-parse origin/main)" ]] \
+  || fail "on GitLab too, only the commit after the cut lands on origin/main"
+ok "a cut asks the same confirmations as any run, and pushes under the lease on GitLab"
 
 # --- Base resolution ----------------------------------------------------------------
 
