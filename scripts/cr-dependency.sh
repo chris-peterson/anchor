@@ -15,12 +15,20 @@
 # follows a link even on a CR the same run just opened.
 #
 # GitLab sets the dependency with `POST …/merge_requests/<iid>/blocks`
-# (Premium/Ultimate, GitLab ≥ 17.5). The status is the answer, so nothing is
-# pre-probed (the forge cookbook's "Linking an ordering dependency between CRs"):
+# (Premium/Ultimate, GitLab ≥ 17.5), naming the predecessor by its global `id`
+# as `blocking_merge_request_id`: read from the predecessor's own record, so one
+# in another project needs no `blocking_project_id`. The `iid` form
+# (`blocking_merge_request_iid`) returned 404 on a GitLab 19.4 Premium instance
+# whose API sets the same link by `id` (#201). The status is the answer, so
+# nothing is pre-probed (the forge cookbook's "Linking an ordering dependency
+# between CRs"):
 #
 #   201 linked           the forge now blocks the merge until the predecessor merges
 #   409 already-linked   it already did; nothing changed, so nothing is announced
-#   404 no-api           the instance predates the API
+#   404 no-api           the instance predates the API, which only a 404 from
+#                        `GET …/merge_requests/<iid>/blocks` as well says; a 404
+#                        from the POST alone is a request the API refused, and
+#                        is an `error`
 #   403 refused          not Premium/Ultimate, or no permission
 #
 # GitHub has no dependency between pull requests, so there every predecessor is
@@ -143,28 +151,51 @@ cr_title=$(sed -n 2p <<<"$fields")
 [[ -n "$cr_url" ]] || { echo "DEPENDENCY_ERROR=merge request !$cr came back without a web_url" >&2; exit 70; }
 echo "CR_URL=$cr_url"
 
+# Whether the instance has the dependency API at all, asked only once a POST came
+# back 404: listing what the CR waits on 404s only where the route doesn't
+# exist, since the CR itself was just read. Asked once per run.
+blocks_api=""
+has_blocks_api() {
+  if [[ -z "$blocks_api" ]]; then
+    local listing
+    if listing=$(glab api "projects/:fullpath/merge_requests/$cr/blocks" 2>&1) \
+       || [[ "$(http_status "$listing")" != 404 ]]; then
+      blocks_api=yes
+    else
+      blocks_api=no
+    fi
+  fi
+  [[ "$blocks_api" == yes ]]
+}
+
 linked=0 enforced=1 failed=0
 for ref in "${preds[@]}"; do
   parse_predecessor "$ref"
-  post_args=(-F "blocking_merge_request_iid=$pred_iid")
-  if [[ -n "$pred_path" ]]; then
-    if ! project=$(glab api "projects/${pred_path//\//%2F}" 2>&1) \
-       || ! project_id=$(jq -r '.id // empty' <<<"$project" 2>/dev/null) \
-       || [[ -z "$project_id" ]]; then
-      echo "DEPENDENCY_ERROR=could not read project $pred_path for $ref: $(one_line "$project")" >&2
-      echo "DEPENDENCY=$ref error"
-      enforced=0 failed=1
-      continue
-    fi
-    post_args+=(-F "blocking_project_id=$project_id")
+  # The predecessor's global id, from its own project's record: `:fullpath` is
+  # this checkout's project, and another project is addressed by its path.
+  project=":fullpath"
+  [[ -z "$pred_path" ]] || project="${pred_path//\//%2F}"
+  if ! pred=$(glab api "projects/$project/merge_requests/$pred_iid" 2>&1) \
+     || ! pred_id=$(jq -r '.id // empty' <<<"$pred" 2>/dev/null) \
+     || [[ -z "$pred_id" ]]; then
+    echo "DEPENDENCY_ERROR=could not read predecessor $ref: $(one_line "$pred")" >&2
+    echo "DEPENDENCY=$ref error"
+    enforced=0 failed=1
+    continue
   fi
 
-  if out=$(glab api -X POST "projects/:fullpath/merge_requests/$cr/blocks" "${post_args[@]}" 2>&1); then
+  if out=$(glab api -X POST "projects/:fullpath/merge_requests/$cr/blocks" \
+             -F "blocking_merge_request_id=$pred_id" 2>&1); then
     result=linked
   else
     case "$(http_status "$out")" in
       409) result=already-linked ;;
-      404) result=no-api ;;
+      404) if has_blocks_api; then
+             result=error
+             echo "DEPENDENCY_ERROR=GitLab answered 404 to making !$cr depend on $ref (id $pred_id), though its dependency API answers: $(one_line "$out")" >&2
+           else
+             result=no-api
+           fi ;;
       403) result=refused ;;
       *)   result=error
            echo "DEPENDENCY_ERROR=could not make !$cr depend on $ref: $(one_line "$out")" >&2 ;;

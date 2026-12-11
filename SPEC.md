@@ -517,6 +517,15 @@ check.
   is something the author asked for when they stacked the branch; leaving the
   link for later left the stack view and number missing until someone linked
   it by hand.
+- **[PREPARE-28]** When the system sets a GitLab ordering dependency
+  (PREPARE-12), it shall name each predecessor by its global id, read from the
+  predecessor's own record in whichever project holds it, and shall set one link
+  per predecessor. If setting a link returns `404`, then the system shall read
+  it as an instance without the dependency API only where listing what the CR
+  waits on also returns `404`, and otherwise shall surface the `404` as an error
+  rather than tell the author the order can't be enforced. The predecessor's iid
+  form returned `404` on an instance whose API set the same link by id, and the
+  skill read that as a missing API.
 
 ### REVIEW — Review a change request
 

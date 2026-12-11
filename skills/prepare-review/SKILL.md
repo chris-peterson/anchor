@@ -435,11 +435,11 @@ It emits `CR_URL`, `CR_IID`, `CR_DRAFT`, `CR_CREATED=1`, `BASE_BRANCH`, and `DEL
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/cr-dependency.sh" --cr <CR_IID> --on <predecessor> [--on <predecessor>] [--repo <path>]
 ```
 
-`--on` takes the predecessor's iid in this project, or its full reference (`<group>/<project>!<iid>`) or URL in another; one `--on` per predecessor. Don't make the `glab api` call yourself: the script is what announces the link, and a link set without it is one a subscriber never hears about. It prints one `DEPENDENCY=<predecessor> <result>` line per predecessor:
+`--on` takes the predecessor's iid in this project, or its full reference (`<group>/<project>!<iid>`) or URL in another; one `--on` per predecessor, so a CR blocked by two gets both links. The script reads each predecessor's global `id` and sends it as `blocking_merge_request_id`, which reaches another project without a project id. Don't make the `glab api` calls yourself: the script is what announces the link, and a link set without it is one a subscriber never hears about. It prints one `DEPENDENCY=<predecessor> <result>` line per predecessor:
 
 - **`linked` / `already-linked`:** GitLab now blocks the merge until the predecessor merges.
-- **`no-api` / `refused`:** the instance predates the API (< 17.5), or isn't Premium/Ultimate or won't let this user set it. The `Depends on` line is the only ordering signal. Tell the user, not the description, that the order isn't enforced, and that they can set it in the UI if the instance supports it.
-- **`error`**, with a `DEPENDENCY_ERROR=` line and exit 70: a forge failure outside that ladder. Say it in one line, then treat the predecessor as unenforced, as above.
+- **`no-api` / `refused`:** the instance has no dependency API (< 17.5: the link and the listing of what the CR waits on both 404), or isn't Premium/Ultimate or won't let this user set it. The `Depends on` line is the only ordering signal. Tell the user, not the description, that the order isn't enforced, and that they can set it in the UI if the instance supports it.
+- **`error`**, with a `DEPENDENCY_ERROR=` line and exit 70: a forge failure outside that ladder, a predecessor that can't be read, or a `404` from an instance whose dependency API answers, which is a request it refused rather than a missing API. Surface the `DEPENDENCY_ERROR` line as it reads; don't tell the user the instance can't enforce the order, since it can.
 
 On `linked` the script announces `cr.updated` for the CR, on a CR this run just opened as well: a subscriber read that CR on its `cr.created`, before the dependency existed. Don't announce it again. Either way the description stands as approved, and the CR is open whatever the link does.
 
