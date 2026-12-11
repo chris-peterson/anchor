@@ -429,18 +429,19 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review.sh" --open --onto <BASE_BRANC
 
 It emits `CR_URL`, `CR_IID`, `CR_DRAFT`, `CR_CREATED=1`, `BASE_BRANCH`, and `DELETE_BRANCH_ON_MERGE` — act on that last one per "Branch deletion on merge". A `CR_CREATE_ERROR=` line is an auth or forge failure: surface it and stop, with the approved draft still in hand. On `CR_PREEXISTING=1` there is nothing to open; carry that CR's URL forward.
 
-**Then, on GitLab with a predecessor, set the ordering link.** The invocation and the degrade ladder are in the cookbook's "Linking an ordering dependency between CRs":
+**Then, on GitLab with a predecessor, set the ordering link.** The script sets it, reads the status, and announces the link; the call it makes and the ladder are in the cookbook's "Linking an ordering dependency between CRs":
 
 ```bash
-glab api -X POST "projects/:fullpath/merge_requests/<CR_IID>/blocks" -F blocking_merge_request_iid=<predecessor-iid> [-F blocking_project_id=<id>]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/cr-dependency.sh" --cr <CR_IID> --on <predecessor> [--on <predecessor>] [--repo <path>]
 ```
 
-Add `blocking_project_id` when the predecessor is in another project. **Detect by attempt, don't pre-probe:** `201` linked · `409` already linked (fine) · `404` the instance predates the API (< 17.5) · `403` not Premium/Ultimate or no permission.
+`--on` takes the predecessor's iid in this project, or its full reference (`<group>/<project>!<iid>`) or URL in another; one `--on` per predecessor. Don't make the `glab api` call yourself: the script is what announces the link, and a link set without it is one a subscriber never hears about. It prints one `DEPENDENCY=<predecessor> <result>` line per predecessor:
 
-- **`201` / `409`:** GitLab now blocks the merge until the predecessor merges.
-- **`404` / `403`:** the `Depends on` line is the only ordering signal. Tell the user, not the description, that the order isn't enforced, and that they can set it in the UI if the instance supports it.
+- **`linked` / `already-linked`:** GitLab now blocks the merge until the predecessor merges.
+- **`no-api` / `refused`:** the instance predates the API (< 17.5), or isn't Premium/Ultimate or won't let this user set it. The `Depends on` line is the only ordering signal. Tell the user, not the description, that the order isn't enforced, and that they can set it in the UI if the instance supports it.
+- **`error`**, with a `DEPENDENCY_ERROR=` line and exit 70: a forge failure outside that ladder. Say it in one line, then treat the predecessor as unenforced, as above.
 
-Either way the description stands as approved.
+On `linked` the script announces `cr.updated` for the CR, on a CR this run just opened as well: a subscriber read that CR on its `cr.created`, before the dependency existed. Don't announce it again. Either way the description stands as approved, and the CR is open whatever the link does.
 
 **Then, on GitHub with a predecessor, link the stack.** A PR that targets the PR below it is ordered for git but isn't one of GitHub's stacks: the stack view and the stack number on each PR appear only once the PRs are linked. The branch being stacked (`STACK_CR_IID`, from `/anchor:stack`'s new branch, an `--onto`, or the Base question) is the author's stack intention, so link it now rather than leaving a step for the web UI. Only on a CR this run opened (`CR_CREATED=1`); a pre-existing one was linked or not by whoever opened it, and `/anchor:stack` reports which:
 
@@ -534,9 +535,9 @@ On GitLab it is set in "Open the CR and write it", once the CR exists. On GitHub
 
 The last step of the phase, once every mutation above has landed. Siblings in the suite react to what anchor says it did; nothing here reads the output, and a machine where nobody is listening pays nothing for it.
 
-**Exactly one announcement per run**, chosen by `CR_CREATED` from the `--open` block where this run opened the CR, and `0` where the CR existed before this run (Step 1's recon always reports `0`):
+**Exactly one announcement for the phase**, chosen by `CR_CREATED` from the `--open` block where this run opened the CR, and `0` where the CR existed before this run (Step 1's recon always reports `0`). The ordering dependency is the exception: `cr-dependency.sh` announced its own `cr.updated` when it linked one, and that announcement stands beside this one rather than replacing it.
 
-- **`CR_CREATED=1`** — announce nothing. `prepare-review.sh` already announced `cr.created` when it opened the CR, and setting up a CR this run just opened is not an update to it.
+- **`CR_CREATED=1`** — announce nothing. `prepare-review.sh` already announced `cr.created` when it opened the CR, and writing the description, labels, and milestone of a CR this run just opened is not an update to it.
 - **`CR_CREATED=0`** — the CR existed before this run and this run changed it:
 
 ```bash
