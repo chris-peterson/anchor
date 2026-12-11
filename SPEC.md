@@ -904,6 +904,13 @@ ready.
   fixed, the Review status the CR's description carries) or list what did not
   happen. The user read every round as it happened, and a recap of it buries
   the one line they need: where it landed and what is still theirs.
+- **[REVIEW-42]** In the batch of comments (REVIEW-09), the system shall hold
+  each comment's site (file, lines, side) in a field apart from its text, shall
+  say on each comment that no note posts, and shall post the text below the
+  field as it stands. Where the user changes a comment's site, the system shall
+  redraft the comment at that site in another batch. In revdiff a note and a
+  comment look alike, so a batch that mixes them leaves the user unsure which
+  words go out under their name.
 
 
 ### FEEDBACK — Resolve feedback

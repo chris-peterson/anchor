@@ -269,6 +269,34 @@ o=$(b read --dir "$dir" --returned "$work/returned.5.json")
 [[ "$(val DROP "$o")" == "#4" ]] || fail "deleting row #4 drops it: $o"
 ok "start: an id starting with # or holding a | gets an escaped row that reads back, and an id that is its title names it once"
 
+# A review comment carries its site in a header, and its opening note says that
+# notes don't post (REVIEW-42); the overall comment, with no header, doesn't.
+b finish --dir "$dir" >/dev/null
+printf 'posts-on: src/upload.ts:42-44 (new)\n---\n\nRetry on 503 so a transient outage does not fail the upload.\n' > "$work/c1.proposed"
+printf '<!-- Write an overall comment below to post one; leave this file as it is to post none. -->\n' > "$work/overall.proposed"
+jq -n --arg c1 "$work/c1.proposed" --arg ov "$work/overall.proposed" '{items: [
+  {id: "1", file: "comments/1-upload.ts-42.md", proposed: $c1, summary: "Retry on 503", url: "https://example.com/pr/9",
+   notes: [{body: "Sits on:\n    if (res.status >= 500) throw err"}]},
+  {id: "overall", file: "comments/overall.md", proposed: $ov, summary: "Overall comment", url: "https://example.com/pr/9"}]}' > "$work/comments.json"
+o=$(b start --items "$work/comments.json")
+dir=$(val BATCH_DIR "$o"); notes=$(val NOTES "$o")
+[[ -n "$dir" ]] || fail "a batch of review comments should start: $o"
+c1=$(jq -r '.[] | select(.file == "comments/1-upload.ts-42.md") | .body' "$dir/notes.json")
+[[ "$c1" == *"No note posts. The text below \`---\` posts as-is, unless edits are requested during this pass."* ]] \
+  || fail "a review comment's opening note says notes don't post: $c1"
+[[ "$c1" == *"Sits on:"* ]] || fail "the item's own file-level note is still folded in: $c1"
+ov=$(jq -r '.[] | select(.file == "comments/overall.md") | .body' "$dir/notes.json")
+[[ "$ov" != *"No note posts"* ]] || fail "the overall comment, with no header, has no reminder: $ov"
+grep -c "No note posts" "$dir/notes.json" | grep -qx 1 || fail "only the review comment carries the reminder: $(cat "$dir/notes.json")"
+jq '[.[] | {body, target:(if .line then "line" else "file" end), file, startLine:.line, endLine:.line, side}]' \
+  "$dir/notes.json" > "$work/returned.c.json"
+o=$(b read --dir "$dir" --returned "$work/returned.c.json")
+read_c=$(val BATCH_READ "$o")
+[[ "$(jq -r '.items[0].fields["posts-on"]' "$read_c")" == "src/upload.ts:42-44 (new)" ]] || fail "posts-on reads back as a field: $(cat "$read_c")"
+[[ "$(cat "$(jq -r '.items[0].body' "$read_c")")" == "Retry on 503 so a transient outage does not fail the upload." ]] \
+  || fail "the body is the comment alone: $(cat "$(jq -r '.items[0].body' "$read_c")")"
+ok "start: a review comment's site is a header field, and its opening note says notes don't post"
+
 # ============================ finish =====================================
 
 o=$(b finish --dir "$dir")

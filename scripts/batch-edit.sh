@@ -232,7 +232,9 @@ start)
 
   # Each item opens with a note naming it, since a compact diff can hide an
   # unchanged title. revdiff keeps one file-level note per file, so the item's
-  # own file-level notes are folded in under it.
+  # own file-level notes are folded in under it. A review comment's opening note
+  # also says that notes don't post: the comment and the notes on it look alike
+  # in revdiff, and only the text below its header goes out (REVIEW-42).
   titles="{}"
   for ((i = 0; i < n; i++)); do
     file=$(jq -r --argjson i "$i" '.items[$i].file' "$items")
@@ -243,7 +245,7 @@ start)
     fi
     titles=$(jq -c --arg f "$file" --arg t "$t" '. + {($f): $t}' <<<"$titles")
   done
-  jq -n --slurpfile it "$items" --rawfile a "$anchors" --argjson titles "$titles" '
+  jq -n --slurpfile it "$items" --rawfile a "$anchors" --argjson titles "$titles" --argjson headers "$headers" "$KINDS_JQ"'
     ($a | split("\n") | map(select(length > 0) | split("\t")
       | {file:.[0], k:(.[1]|tonumber), marker:.[2], line:(if .[3] == "" then null else (.[3]|tonumber) end)})) as $anchors
     | [$it[0].items[] as $i
@@ -253,7 +255,9 @@ start)
        | (if $id | test("^[0-9]+$") then "#" + $id else $id end) as $name
        | (if $titles[$i.file] != "" then $titles[$i.file] else ($i.summary // $i.file) end) as $label
        | ("🤖 " + (if $label == $id then $name else "\($name) · \($label)" end)
-          + (if $i.url then "\n\($i.url)" else "" end)) as $head
+          + (if $i.url then "\n\($i.url)" else "" end)
+          + (if ($i.file | kind_of) == "comments" and ($headers | index($i.file)) != null
+             then "\nNo note posts. The text below `---` posts as-is, unless edits are requested during this pass." else "" end)) as $head
        | {id:($i.id|tostring), file:$i.file, line:null, marker:"file", side:"new",
           body:([$head] + $filenotes | join("\n\n"))},
          ($notes | to_entries[] | select(.value.line != null) as $n
