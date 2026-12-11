@@ -15,7 +15,7 @@ which CR merges first. This skill keeps the stack legible and in order.
 What's worth surfacing is the tree, a question that needs the user, and the
 result.
 
-Every forge read, the retarget, and the link run inside `scripts/stack.sh`;
+Every forge read, the retarget, the link, and the branch cut run inside `scripts/stack.sh`;
 every rebase and force-push runs inside `/anchor:rebase`. Don't call
 `gh pr edit`, `gh stack`, `glab mr update`, `git rebase`, or `git push`
 yourself.
@@ -26,6 +26,7 @@ yourself.
 | --- | --- |
 | `/anchor:stack`, "show the stack", "render the stack" | **Show** |
 | `/anchor:stack <description of the next piece of work>` | **New** |
+| `/anchor:stack --from-default <description>`, "start a fresh branch off main for …" | **New**, from the default branch |
 | `/anchor:stack on <cr-or-branch>`, "stack onto !150", "change the base to …" | **Move** |
 | `/anchor:stack link`, "make it a GitHub stack", "create the stack on GitHub" | **Link** |
 | `/anchor:stack review`, `/anchor:stack /anchor:review`, "review the stack bottom to top" | **Review** |
@@ -73,18 +74,29 @@ order:
 
 Derive the branch name from the description: a few words in kebab-case, in the
 shape the repo's recent branches use (`git branch -r --sort=-committerdate`).
-Then cut it on top of the current branch:
+Then cut it on top of the current branch, or with `--from-default` on the
+default branch whatever is checked out:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack.sh" new <branch> [--repo <checkout>]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/stack.sh" new <branch> [--from-default] [--repo <checkout>]
 ```
 
-It switches to `NEW_BRANCH`, starting at the current commit, and carries any
-uncommitted changes with it. Report the branch and what it sits on, and add
-the line that applies:
+It switches to `NEW_BRANCH` and carries any uncommitted changes with it. On top
+of another branch it starts at the current commit. From the default branch it
+first fetches with `--prune` and fast-forwards the local default branch, then
+starts at origin's tip, so the work doesn't begin on a base review would have to
+rebase. Report the branch and what it sits on, and add the line that applies:
 
-- `STACKED=0`: the current branch is the default branch, so this is an
-  ordinary branch, not a stacked one.
+- `STACKED=0`: cut from the default branch, so this is an ordinary branch, not
+  a stacked one. Add `DEFAULT_FF`'s line where it isn't `up-to-date`:
+  `fast-forwarded`, the default branch was `DEFAULT_BEHIND` commits behind
+  origin and is caught up; `diverged`, it holds commits origin lacks, so the
+  branch carries them and is `DEFAULT_BEHIND` behind origin
+  (`/anchor:rebase` catches it up); `refused`, git wouldn't move the local
+  default branch (checked out in another worktree), so the cut is from origin's
+  tip and the local branch is left behind.
+- `FETCH_ERROR` set: origin couldn't be reached, so the cut is from what this
+  checkout last saw of it, which may be stale. Say so in one line.
 - `BASE_CR_REF` set: when this branch's CR opens, `/anchor:prepare-review`
   stacks it on `BASE_CR_REF`, and on GitHub links it into the stack.
 - `BASE_CR_REF` empty, `BASE_PUSHED=1`: `BASE_BRANCH` has no CR yet. Open one

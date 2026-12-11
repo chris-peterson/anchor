@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Branches start from an up-to-date default branch.** A branch cut from a local `main` that hadn't pulled in a while started on a stale base, and you found out at `/anchor:commit` or `/anchor:prepare-review`, when the change needed a rebase and sometimes conflict resolution. `/anchor:stack` now fetches with `--prune` and fast-forwards your default branch before cutting a branch from it, then cuts from origin's tip. `/anchor:stack --from-default <work>` does the same while another branch is checked out. When the session reaches for `git checkout -b`, `git switch -c`, or `git branch` from a default branch that is behind origin's, anchor stops the call and runs the catch-up instead. A cut from a default branch that is current, from another branch, or from `origin/main` goes ahead as before, and so does any cut when origin can't be reached.
+
 ### Changed
 
 - **The batch of review comments says what will post.** When `/anchor:review` shows the comments it would leave on someone else's CR, each one's location was a note beside the agent's other notes, and in revdiff a note looks just like a comment. Each comment file now opens with a `posts-on:` line giving the file, lines, and side, and the text below `---` is exactly what posts. A reminder on each comment says no note posts. Change `posts-on` to move a comment, and it comes back redrafted at the new lines.

@@ -206,7 +206,65 @@ run new 'bad..name' --repo "$repo"
 git -C "$repo" checkout --quiet main
 run new e --repo "$repo"
 [[ "$(key "$out" STACKED)" == 0 && -z "$(key "$out" BASE_CR_REF)" ]] || fail "new: from the default branch"$'\n'"$out"
+[[ "$(key "$out" DEFAULT_FF)" == up-to-date && "$(key "$out" DEFAULT_BEHIND)" == 0 ]] || fail "new: a current default branch"$'\n'"$out"
 ok "new cuts the next branch on top of the current one"
+
+# --- new from a default branch that is behind origin's -----------------------------
+# A second clone lands commits on origin's main the checkout hasn't fetched. A
+# branch cut from the stale main would start on a base review has to rebase.
+fresh=$(make_repo fresh.github.com)
+pusher="$work/pusher"
+git clone --quiet "$(git -C "$fresh" remote get-url origin)" "$pusher" 2>/dev/null
+identity "$pusher"
+advance_origin() { commit_file "$pusher" "$1"; git -C "$pusher" push --quiet origin main; }
+git -C "$fresh" checkout --quiet main
+advance_origin up1.txt
+advance_origin up2.txt
+git -C "$fresh" push --quiet origin --delete z
+rc=0; out="$(bash "$stack_sh" new f --repo "$fresh" 2>&1)" || rc=$?
+[[ $rc -eq 0 && "$(key "$out" STACKED)" == 0 ]] || fail "new behind: exit $rc"$'\n'"$out"
+[[ "$(key "$out" DEFAULT_FF)" == fast-forwarded && "$(key "$out" DEFAULT_BEHIND)" == 2 ]] \
+  || fail "new behind: catch-up keys"$'\n'"$out"
+[[ "$(git -C "$fresh" rev-parse f)" == "$(git -C "$pusher" rev-parse main)" ]] || fail "new behind: f starts at origin's tip"
+[[ "$(git -C "$fresh" rev-parse main)" == "$(git -C "$pusher" rev-parse main)" ]] || fail "new behind: main fast-forwarded"
+git -C "$fresh" rev-parse --verify --quiet refs/remotes/origin/z >/dev/null && fail "new behind: the fetch didn't prune"
+git -C "$fresh" rev-parse --abbrev-ref 'f@{u}' >/dev/null 2>&1 && fail "new behind: f tracks origin/main"
+ok "new from a stale default branch fetches with --prune, fast-forwards it, and cuts at origin's tip"
+
+# --from-default, from another branch: main is caught up without being checked out.
+git -C "$fresh" checkout --quiet a
+advance_origin up3.txt
+rc=0; out="$(bash "$stack_sh" new g --from-default --repo "$fresh" 2>&1)" || rc=$?
+[[ $rc -eq 0 && "$(key "$out" BASE_BRANCH)" == main && "$(key "$out" STACKED)" == 0 ]] || fail "new --from-default: exit $rc"$'\n'"$out"
+[[ "$(key "$out" DEFAULT_FF)" == fast-forwarded && "$(key "$out" DEFAULT_BEHIND)" == 1 ]] || fail "new --from-default: keys"$'\n'"$out"
+[[ "$(git -C "$fresh" rev-parse g)" == "$(git -C "$pusher" rev-parse main)" ]] || fail "new --from-default: g starts at origin's tip"
+[[ "$(git -C "$fresh" rev-parse main)" == "$(git -C "$pusher" rev-parse main)" ]] || fail "new --from-default: main fast-forwarded"
+ok "new --from-default cuts from origin's default branch while another branch is checked out"
+
+# Uncommitted changes the catch-up would overwrite: refused, nothing cut.
+git -C "$fresh" checkout --quiet main
+advance_origin up4.txt
+echo local > "$fresh/up4.txt"
+rc=0; out="$(bash "$stack_sh" new h --repo "$fresh" 2>&1)" || rc=$?
+[[ $rc -eq 1 && "$(key "$out" STACK_ERROR)" == *"uncommitted changes"* ]] || fail "new refused: exit $rc"$'\n'"$out"
+[[ "$(git -C "$fresh" symbolic-ref --short HEAD)" == main ]] || fail "new refused: still on main"
+git -C "$fresh" rev-parse --verify --quiet refs/heads/h >/dev/null && fail "new refused: h was cut"
+rm "$fresh/up4.txt"
+ok "new stops when catching up would overwrite uncommitted changes"
+
+# A default branch with commits origin lacks: cut from it, and say so.
+commit_file "$fresh" mine.txt
+rc=0; out="$(bash "$stack_sh" new i --repo "$fresh" 2>&1)" || rc=$?
+[[ $rc -eq 0 && "$(key "$out" DEFAULT_FF)" == diverged && "$(key "$out" DEFAULT_BEHIND)" == 1 ]] || fail "new diverged: keys"$'\n'"$out"
+[[ "$(git -C "$fresh" rev-parse i)" == "$(git -C "$fresh" rev-parse main)" ]] || fail "new diverged: i carries main's own commit"
+ok "new from a diverged default branch cuts at it and reports what origin has"
+
+# origin out of reach: cut from what the checkout last saw, and say the fetch failed.
+git -C "$fresh" checkout --quiet a
+git -C "$fresh" remote set-url origin "$work/remotes/missing.github.com/repo.git"
+rc=0; out="$(bash "$stack_sh" new j --from-default --repo "$fresh" 2>&1)" || rc=$?
+[[ $rc -eq 0 && -n "$(key "$out" FETCH_ERROR)" ]] || fail "new offline: exit $rc"$'\n'"$out"
+ok "new reports a failed fetch rather than hiding it"
 
 # --- GitHub: retarget ------------------------------------------------------------
 git -C "$repo" checkout --quiet c

@@ -1040,6 +1040,15 @@ repeats every commit beneath it.
   cut a branch for it at the current commit, on top of the current branch, and
   say how its CR will stack: on the current branch's CR, or with `--onto` where
   the current branch has none yet.
+- **[STACK-03a]** When the system cuts a branch from the default branch (HEAD on
+  it, or asked for with `--from-default` while another branch is checked out),
+  it shall first fetch origin with pruning and fast-forward the local default
+  branch to origin's, then cut at origin's tip, so the work doesn't start on a
+  base review has to rebase, and say how many commits it caught up. Where the
+  local default branch holds commits origin lacks, the system shall cut from it
+  and say how far it is behind. Where catching up would overwrite uncommitted
+  changes, it shall cut nothing and say so. Where origin can't be reached, it
+  shall cut from what the checkout last saw and say the fetch failed.
 - **[STACK-04]** When the user names a CR or branch to stack onto, the system
   shall point the current branch's CR at that branch, then rebase onto it as
   REBASE describes. A CR that isn't open, a branch origin doesn't have, and a
@@ -2433,6 +2442,18 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   that do either — routed to `/anchor:prepare-review`, whatever state the
   working tree is in. A CR's title, labels, milestone, base, reviewers, and draft flag stay
   editable directly. The remaining mutations are #142.
+- **[RULE-06a]** When a Bash call is about to cut a branch from the local
+  default branch (`git checkout -b`/`-B`, `git switch -c`/`-C`, or
+  `git branch <name>`, naming the default branch as the start point or starting
+  from HEAD while on it), the system shall fetch origin and, where the local
+  default branch is behind origin's, deny the call through the same `PreToolUse`
+  hook with a reason that opens `[anchor:route-branch]`, says how far behind it
+  is, and names the `stack.sh new` call that cuts the branch after catching up
+  (STACK-03a). A cut from a current default branch, from `origin/<default>`
+  (fresh once the hook has fetched), or from any other branch shall pass, as
+  shall a cut from a default branch holding commits origin lacks (work being
+  moved off it, as PREPARE-02b does), a command that pulls before it cuts, a branch name or start point the
+  shell has yet to expand, and a call whose fetch fails.
 
 ### UX — Interaction discipline
 
