@@ -49,6 +49,19 @@ Every Partial row is tracked in #179, and the SANITIZE rows in #153.
 
 ## Audit history
 
+### 2026-12-11 — Merge cleanup in a linked worktree (MERGE-15)
+
+STATUS.md updated: no IDs added or retired; MERGE-15 amended, still Covered.
+A merge run from a linked worktree, with the target branch checked out in
+another worktree, stopped its cleanup at `git checkout <target>`, leaving the
+merged branch in place. The checkout now goes onto `origin/<target>` detached
+where another worktree holds the target, and names that worktree as
+`TARGET_HELD_BY` — `scripts/lib/target-checkout.sh` (`anchor_checkout_target`,
+`anchor_worktree_holding`), called by `scripts/merge.sh` and
+`scripts/merge-stack.sh`, reported by `skills/merge/SKILL.md` Step 3,
+`tests/{merge,merge-stack}.test.sh`. Only MERGE-15 was read against the
+source.
+
 ### 2026-12-11 — Every review opens in revdiff (CONFIG-15, DIFF-11, DIFF-45)
 
 STATUS.md updated: no IDs added or retired; CONFIG-15 rewritten, DIFF-11,

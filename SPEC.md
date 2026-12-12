@@ -1124,6 +1124,11 @@ step after `prepare-review` opens the CR and `resolve-feedback` clears its threa
   surface it and ask the user to refresh credentials rather than retry or fall back.
 - **[MERGE-15]** After a successful merge, the system shall return the local checkout
   to the CR's target branch, pull the merged result, and delete the merged local branch.
+  Where another worktree of the repo has the target branch checked out, git
+  refuses to check it out a second time, so the system shall instead put the
+  checkout on the remote's target branch, detached, and name the worktree that
+  holds the branch rather than moving that worktree's branch, which may carry
+  someone else's work in progress.
 - **[MERGE-16]** After a successful merge, the system shall watch the pipeline the
   merge triggered on the target branch and report it without the user asking,
   gated on the same keys as the push-side skills and scoped to the landed SHA the

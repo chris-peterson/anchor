@@ -19,6 +19,9 @@
 #   TARGET_BRANCH=<branch>
 #   CLEANUP=<ok|incomplete>
 #   CLEANUP_DETAIL=<why>        the step that stopped it, when incomplete
+#   TARGET_HELD_BY=<path>       another worktree has the target branch checked
+#                               out, so this one was left on origin/<target>,
+#                               detached, and that worktree's branch wasn't moved
 #
 # A cleanup step that fails does not undo the merge, so it is reported through
 # CLEANUP / CLEANUP_DETAIL and the script still exits 0.
@@ -38,6 +41,8 @@ here="$(dirname "${BASH_SOURCE[0]}")"
 source "$here/lib/resolve-context.sh"
 # shellcheck source=lib/forge-url.sh
 source "$here/lib/forge-url.sh"
+# shellcheck source=lib/target-checkout.sh
+source "$here/lib/target-checkout.sh"
 
 CTX_REPO=""
 cr=""
@@ -124,8 +129,8 @@ bash "$here/announce.sh" cr.merged "uri=$url" "title=$title" "merged_at=$merged_
 
 incomplete() { echo "CLEANUP=incomplete"; echo "CLEANUP_DETAIL=$1"; exit 0; }
 
-err=$(git checkout --quiet "$target" 2>&1) || incomplete "could not check out $target: $err"
-err=$(git pull --quiet --ff-only 2>&1)     || incomplete "could not fast-forward $target: $err"
+anchor_checkout_target "$target" || incomplete "$ANCHOR_TARGET_ERROR"
+[[ -z "$ANCHOR_TARGET_HELD_BY" ]] || echo "TARGET_HELD_BY=$ANCHOR_TARGET_HELD_BY"
 
 [[ -n "$source" ]] || source="$source_branch"
 if git show-ref --verify --quiet "refs/heads/$source"; then
