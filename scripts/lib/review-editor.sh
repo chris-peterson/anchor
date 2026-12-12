@@ -20,14 +20,47 @@ source "$(dirname "${BASH_SOURCE[0]}")/review-host.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/editor-flags.sh"
 
 # The artifact the invoking skill's review carries, by its editedFields target;
-# empty for a skill that names none.
+# empty for a skill that names none. An issue's draft is the whole issue, its
+# title, labels, and milestone over the body (scripts/issue-draft.sh), so it
+# goes by `issue` rather than by its body.
 anchor_artifact_target() {
   case "${review_skill:-}" in
     commit)         printf 'commit-message' ;;
     prepare-review) printf 'description' ;;
-    issue)          printf 'issue-body' ;;
+    issue)          printf 'issue' ;;
     release)        printf 'release-notes' ;;
   esac
+}
+
+# The name a drafted artifact goes by on screen, in revdiff's file list and on an
+# editor's status line, since a temp file's random name says neither what it is
+# nor whose (DIFF-13a, DIFF-43): `<where>.<artifact>.<ext>`. Where is the
+# reviewed object's reference when the caller passed one (`--name`), else the
+# repo and the branch it was asked from. An issue isn't the branch's, so it
+# goes by the repo alone, and one with no prior version is a `new-issue`
+# (`beacon.new-issue.md`, `beacon#12.issue.md`). Empty when neither part is
+# known, for the caller to fall back on a name of its own. The artifact is the
+# invoking skill's unless the caller names one (`edit` mode's default for a
+# review no skill opened).
+# shellcheck disable=SC2154
+anchor_draft_name() {
+  local ext="$1" artifact="${2:-}" where=""
+  [[ -n "$artifact" ]] || artifact=$(anchor_artifact_target)
+  if [[ "$artifact" == issue ]] && ! grep -q '[^[:space:]]' "${files_left:-/dev/null}" 2>/dev/null; then
+    artifact=new-issue
+  fi
+  if [[ -n "${files_name:-}" ]]; then
+    where="$files_name"
+  elif [[ -n "$artifact" ]] && git rev-parse --show-toplevel >/dev/null 2>&1; then
+    where=$(anchor_repo_name)
+    [[ "${review_skill:-}" == issue ]] \
+      || where="$where@$(git rev-parse --abbrev-ref HEAD 2>/dev/null | tr '/' '-')"
+  fi
+  if [[ -n "$artifact" ]]; then
+    printf '%s%s.%s' "${where:+$where.}" "$artifact" "$ext"
+  elif [[ -n "$where" ]]; then
+    printf '%s.%s' "$where" "$ext"
+  fi
 }
 
 # A no-op editor is treated as unset (DIFF-16): an agent harness commonly exports

@@ -151,8 +151,13 @@ ok "edit: the buffer is named repo@branch.artifact, in a directory of its own"
 EDITOR_BUFFER_CAPTURE="$work/named.txt" GIT_EDITOR=plain-editor \
   run --skill issue --mode edit --files "$prior" "$draft" --name 'acme#7' >/dev/null
 buffer_path=$(cat "$work/named.txt.path")
-[ "${buffer_path##*/}" = 'acme#7.md' ] || fail "--name should name the buffer, got ${buffer_path##*/}"
-ok "edit: --name names the buffer for the object it edits"
+[ "${buffer_path##*/}" = 'acme#7.issue.md' ] || fail "--name should name the buffer, got ${buffer_path##*/}"
+: > "$work/no-prior.md"
+EDITOR_BUFFER_CAPTURE="$work/new-issue.txt" GIT_EDITOR=plain-editor \
+  run --skill issue --mode edit --files "$work/no-prior.md" "$draft" --name beacon >/dev/null
+buffer_path=$(cat "$work/new-issue.txt.path")
+[ "${buffer_path##*/}" = 'beacon.new-issue.md' ] || fail "a new issue's buffer is <repo>.new-issue.md, got ${buffer_path##*/}"
+ok "edit: --name names the buffer for the object it edits, as revdiff names it"
 
 # The draft opens on the first line. Below the scissors, the flow that opened
 # the review and what approving hands it come first, and the diff names its
@@ -426,7 +431,7 @@ ok "edit: a markdown draft's context sits in an HTML comment"
 # --- the artifact target follows the invoking skill ------------------------
 export EDITOR_STUB_MODE=replace EDITOR_STUB_TEXT='## Issue body'
 o=$(run --skill issue --mode edit --files "$prior" "$(draft_copy issue)"); j=$(json_of "$o")
-[ "$(jq -r '.editedFields[0].target' <<<"$j")" = issue-body ] || fail "issue -> issue-body"
+[ "$(jq -r '.editedFields[0].target' <<<"$j")" = issue ] || fail "issue -> issue"
 o=$(run --skill release --mode edit --files "$prior" "$(draft_copy release)"); j=$(json_of "$o")
 [ "$(jq -r '.editedFields[0].target' <<<"$j")" = release-notes ] || fail "release -> release-notes"
 ok "edit: editedFields target follows --skill"

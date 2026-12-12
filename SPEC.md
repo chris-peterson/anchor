@@ -1305,9 +1305,15 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   the author where several do, and attaching none where none does.
 - **[ISSUES-10]** Where the issue already exists, the system shall only add the
   labels and milestone it lacks, and shall not remove or replace the ones already on
-  it.
-- **[ISSUES-11]** The system shall present the labels and milestone with the drafted
-  body for one approval rather than gating them separately.
+  it unless the reviewer does so in the review.
+- **[ISSUES-11]** The system shall present the title, labels, and milestone with
+  the drafted body for one approval rather than gating them separately: as front
+  matter in the one file the reviewer reads and can edit, over the body, and on an
+  update diffed against the issue as it stands in the same shape. The write shall
+  set what the approved file holds, refusing a label or milestone the project
+  does not define (ISSUES-07). Details beside the file can only be commented on, so
+  a label the reviewer wanted changed was a note for the agent to carry back into
+  a draft it couldn't show them.
 - **[ISSUES-12]** The system shall head that presentation with a link to where the
   write lands — the target project's issue list on a create, the issue itself on an
   update — above the title and the labels and milestone.
@@ -1489,7 +1495,7 @@ this" nullability from SARIF's `notApplicable`.
     quote?:      string,        // the context-file lines a note there sat on
     raw?:        string         // the tool's verbatim comment text
   }],
-  editedFields: [{ target: "commit-message" | "description" | "issue-body" | "release-notes",
+  editedFields: [{ target: "commit-message" | "description" | "issue" | "release-notes",
                    original?: string, edited: string }],
   capabilities: {
     producesVerdict: bool, perHunkReview: bool,
@@ -1594,9 +1600,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   format: `#` lines under git's own `# ---- >8 ----` line for a commit message,
   an HTML comment for markdown.
 - **[DIFF-13a]** The system shall name the `edit` buffer for the object under
-  review, by the reference its caller passes (`--name`: `<repo>#<number>`,
-  `<repo>!<iid>`, `<repo>@<version>`) and otherwise by the repo, the branch, and
-  the artifact, in a directory of its own, and shall
+  review as DIFF-43 names a drafted file, by the reference its caller passes
+  (`--name`: `<repo>#<number>`, `<repo>!<iid>`, `<repo>@<version>`) and the
+  artifact, in a directory of its own, and shall
   start an editor that shows paths relative to its working directory in that
   directory. The buffer's name is what an editor's title or status line shows,
   and a random temp path there says nothing about which review is open; a
@@ -2120,8 +2126,10 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   right side written over it under a name that says whose draft it is and what
   it is (the reviewed object's reference where the caller passes one (DIFF-13a),
   else the repo and branch, then the artifact the invoking skill drafts:
-  `<ref>.description.md`, `<repo>@<branch>.release-notes.md`), the right side's
-  name where neither is known, and the repository removed when the review
+  `<ref>.description.md`, `<repo>@<branch>.release-notes.md`; an issue goes by
+  its repo, never the branch it was asked from, and one with no prior version
+  is a `new-issue`: `<repo>.new-issue.md`, `<repo>#<number>.issue.md`), the
+  right side's name where neither is known, and the repository removed when the review
   closes. The right side is a temp file, and its random name says nothing about
   which issue or CR the reviewer is editing, nor that it is a description
   rather than an issue body. The review then carries the same context file,

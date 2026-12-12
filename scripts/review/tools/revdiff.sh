@@ -163,31 +163,16 @@ revdiff_sgit() {
     -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"
 }
 
-# The name a --files review's draft goes by in the file list: what it is, and
-# whose. The reviewed object's reference where the caller named one, else the
-# repo and branch it was asked from, then the artifact the invoking skill drafts
-# (`anchor#7.description.md`, `anchor@topic.release-notes.md`), since the file
-# list is the first thing the reviewer reads and a temp file's random name says
-# neither. With no skill to name the artifact, the reference alone, else the
-# right side's own name.
+# The name a --files review's draft goes by in the file list, which is the first
+# thing the reviewer reads: what it is, and whose (`anchor_draft_name`:
+# `anchor#7.description.md`, `beacon.new-issue.md`). The right side's own name
+# where neither is known.
 # shellcheck disable=SC2154
 revdiff_draft_name() {
-  local base ext artifact where=""
+  local base name
   base=$(basename "$files_right")
-  ext="${base##*.}"
-  artifact=$(anchor_artifact_target)
-  if [[ -n "${files_name:-}" ]]; then
-    where="$files_name"
-  elif [[ -n "$artifact" ]] && git rev-parse --show-toplevel >/dev/null 2>&1; then
-    where="$(anchor_repo_name)@$(git rev-parse --abbrev-ref HEAD 2>/dev/null | tr '/' '-')"
-  fi
-  if [[ -n "$artifact" ]]; then
-    printf '%s%s.%s' "${where:+$where.}" "$artifact" "$ext"
-  elif [[ -n "$where" ]]; then
-    printf '%s.%s' "$where" "$ext"
-  else
-    printf '%s' "$base"
-  fi
+  name=$(anchor_draft_name "${base##*.}")
+  printf '%s' "${name:-$base}"
 }
 
 # A --files review as a scratch repo: the left side committed as the base, the

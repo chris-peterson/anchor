@@ -17,7 +17,7 @@ flowchart TD
     Start(["/issue"]) --> Mode{Issue ref given?}
 
     subgraph "Step 1: Resolve the issue"
-        Mode -->|Yes| Update["Update: fetch current body as baseline"]
+        Mode -->|Yes| Update["Update: fetch the issue as baseline"]
         Mode -->|No| Create["Create: new issue"]
     end
 
@@ -30,7 +30,7 @@ flowchart TD
         Why --> FromCreate{Creating a new issue?}
         FromCreate -->|Yes, unsure| Check["Offer /backlog to check for a match"]
         Check --> Match{Already tracked?}
-        Match -->|Yes| Reuse["Switch to update: fetch its body as baseline"]
+        Match -->|Yes| Reuse["Switch to update: fetch it as baseline"]
     end
 
     subgraph "Step 4: Draft"
@@ -103,17 +103,23 @@ batch review is the gate.
 
 Pick the forge per **Target repo** above (`gh` for GitHub, `glab` for GitLab).
 
-- **An issue URL or number was provided** → **update** that issue. Pull its current body to a temp file now (`$(mktemp -u /tmp/issue-current.XXXXXX).md`); Step 6 diffs the draft against it:
+- **An issue URL or number was provided** → **update** that issue. Pull it as it stands now, title, labels, and milestone over its body, into a temp file (`$(mktemp -u /tmp/issue-current.XXXXXX).md`), the same shape the draft takes in Step 6, so the review diffs the whole issue and not only its body:
 
   ```bash
   # GitHub
-  gh issue view <num> --json body --jq '.body' > <current-path>
+  gh issue view <num> --json title,body,labels,milestone > <current-json>
   ```
 
   ```bash
   # GitLab
-  glab issue view <iid> --output json | jq -r '.description' > <current-path>
+  glab issue view <iid> --output json > <current-json>
   ```
+
+  ```bash
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/issue-draft.sh" compose --from-json <current-json> > <current-path>
+  ```
+
+  `<current-json>` takes a temp path of its own (`$(mktemp -u /tmp/issue-current.XXXXXX).json`).
 
 - **No issue reference** → **create** a new issue.
 
@@ -136,7 +142,7 @@ This step runs only on the **create** path — skip it when updating a known iss
 
 Finding and picking issues is the `backlog` skill's job — don't re-implement a forge search here. If it's unclear whether this need is already tracked, say so and offer to run `backlog` (scoped to a keyword or two distilled from the intent — the subject of the work, not the WHY prose) to survey open and closed issues first. If the user already knows it's new, or a quick look turns up nothing that genuinely overlaps, continue to Step 4 without further comment.
 
-If it turns out the need *is* already tracked, this is an update, not a new issue: take that issue's number and switch to the update path — fetch its current body as the baseline (the Step 1 fetch), then draft against it.
+If it turns out the need *is* already tracked, this is an update, not a new issue: take that issue's number and switch to the update path — fetch it as the baseline (the Step 1 fetch), then draft against it.
 
 ## Step 4: Draft the issue
 
@@ -188,11 +194,35 @@ Both listings are pure-remote, so a resolved target needs no checkout — retarg
 
 **Milestone.** Only the open ones (GitLab: `active`) are candidates. Attach one where exactly one plausibly fits — the release the work has to ship in, or the milestone whose theme this work is part of. Where two or more fit, ask; where the repo has no open milestone, or none relates to this work, attach none and don't raise it.
 
-**On the update path, add only.** Read what the issue already carries (`gh issue view <num> --json labels,milestone` / `glab issue view <iid> --output json`) and treat it as settled: propose a label the issue is missing, and a milestone only where it has none. Replacing or removing what someone already triaged is something the user asks for.
+**On the update path, add only.** What the issue already carries is in the Step 1 fetch; treat it as settled: propose a label the issue is missing, and a milestone only where it has none. Replacing or removing what someone already triaged is something the user asks for.
 
 ## Step 6: Review and write
 
-Write the drafted body to a temp file (`$(mktemp -u /tmp/issue-draft.XXXXXX).md`). The literal `/tmp` is what a caller's `Edit(//tmp/**)` grant reaches (`${CLAUDE_PLUGIN_ROOT}/guides/temp-paths.md`).
+The review is of the whole issue, so the draft is one file: the title and the Step 5 labels and milestone as front matter, then the body.
+
+```markdown
+---
+title: <drafted title>
+labels: <label>, <label>
+milestone: <milestone title>
+---
+
+<body>
+```
+
+Write the drafted body to a temp file (`$(mktemp -u /tmp/issue-body.XXXXXX).md`), then compose the draft from it into another (`$(mktemp -u /tmp/issue-draft.XXXXXX).md`). The literal `/tmp` is what a caller's `Edit(//tmp/**)` grant reaches (`${CLAUDE_PLUGIN_ROOT}/guides/temp-paths.md`).
+
+```bash
+# Create
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/issue-draft.sh" compose --title '<title>' \
+  --label '<label>' --milestone '<milestone title>' --body <body-path> > <draft-path>
+
+# Update: what you don't pass carries over from the issue as it stands
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/issue-draft.sh" compose --from-json <current-json> \
+  --label '<label>' --milestone '<milestone title>' --body <body-path> > <draft-path>
+```
+
+Repeat `--label` per label, and drop `--label` or `--milestone` where Step 5 settled on none: the file says `none`. On an update, a `--label` replaces the issue's list rather than adding to it, so pass the labels it carries along with the ones Step 5 adds, and leave `--milestone` out unless Step 5 attaches one where it had none. Pass `--title` on an update only for a retitle the user asked for.
 
 **The review is the gate, and nothing about writing the issue is asked before it.** A chat question offering to file the issue can open as a dialog that covers the draft presented above it, so a draft shown in chat and then put to a question is a draft the user may never have read. The review puts the draft itself on screen until they answer. `${CLAUDE_PLUGIN_ROOT}/guides/asking-for-approval.md` has why, and the rules for the chat question this step reaches only when the review didn't grade the draft.
 
@@ -200,25 +230,23 @@ Where the user asked only for the text, to paste into the web UI themselves, not
 
 ### Open the review
 
-The draft opens in `diff` mode, in [revdiff](https://revdiff.com), whether you're filing or updating: the user comments and you fold the comments in. Filing a new issue leaves `<current-path>` empty, so the body shows against nothing, every line added; updating one diffs against the current body. A file the user edited with `e` comes back in `editedFields`, already written over the draft. A new body whose revdiff can't open gives way to `edit` where an editor can (`REVIEW_MODE_CONFIGURED=diff`): it opens in the user's editor, and whatever they save *is* the body.
+The draft opens in `diff` mode, in [revdiff](https://revdiff.com), whether you're filing or updating: the user comments and you fold the comments in. Filing a new issue leaves `<current-path>` empty, so the draft shows against nothing, every line added; updating one diffs against the issue as it stands, so a label added or a retitle shows as a changed line beside the body's changes. A file the user edited with `e` comes back in `editedFields`, already written over the draft, and the labels, milestone, and title are theirs to edit there as much as the body. A new issue whose revdiff can't open gives way to `edit` where an editor can (`REVIEW_MODE_CONFIGURED=diff`): it opens in the user's editor, and whatever they save *is* the issue.
 
-Run it as the review loop in `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` describes (probe, background launch, manifest, chat feedback while it's open, reading the verdict), opening the current body vs. the draft (when updating) or the draft alone. Pass the Step 5 labels and milestone as details, so the review shows the metadata it approves along with the body (`none` where Step 5 settled on none):
+Run it as the review loop in `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` describes (probe, background launch, manifest, chat feedback while it's open, reading the verdict), opening the issue as it stands vs. the draft (when updating) or the draft alone:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill issue --probe \
-  --files <current-path> <draft-path> \
-  --title '<repo>#<number>: <issue title>' \
-  --detail repo=<repo> --detail labels='<labels>' --detail milestone='<milestone title>'
+  --files <current-path> <draft-path> --name '<repo>#<number>' \
+  --title '<repo>#<number>: <issue title>' --detail repo=<repo>
 ```
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill issue --mode <REVIEW_MODE> --files \
   <current-path> <draft-path> --name '<repo>#<number>' \
-  --title '<repo>#<number>: <issue title>' \
-  --detail repo=<repo> --detail labels='<labels>' --detail milestone='<milestone title>'
+  --title '<repo>#<number>: <issue title>' --detail repo=<repo>
 ```
 
-`--name` gives the reviewed file the issue's reference in place of the draft's temp name, `<repo>` being the last segment of the project path, and `--title` heads the review with the same reference and the issue's title. A new issue has no number yet: drop `--name`, title it `<repo>: <issue title>`, and the editor names the buffer for the repo and branch.
+`--name` names the reviewed file for the issue, in place of the draft's temp name, `<repo>` being the last segment of the *target* project's path: an update's file is `<repo>#<number>.issue.md`. A new issue has no number yet: pass `--name '<repo>'`, so the file is `<repo>.new-issue.md`, and title it `<repo>: <issue title>`. `--title` heads the review with the same reference and the issue's title.
 
 **The manifest** opens with a line naming the write and linking where it lands, then the title, then the Step 5 metadata on one line, as markdown so the link is clickable. The first line takes the create form or the update form:
 
@@ -237,11 +265,11 @@ Where the link points:
 
 Then the table: the tool from the probe, the sections the draft holds, and, where the author asked you to propose the acceptance criteria (Step 2), that they are your proposal. The metadata rides this one review rather than becoming a second gate. After the table, the next thing you say is the verdict.
 
-What each verdict leads to here: `approved` files the issue from `<draft-path>` (**Write it**, below), which an approved review leaves holding the approved body, the reviewer's edit included; `changes-requested` folds the comments in and re-opens the review on the revised draft; `rejected` files nothing and stops, with no fallback; `no-verdict` with `raw.exitCode` `undecided` asks Accept, Reject, or Reopen and acts on the answer (`${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md`); `sandboxed` runs the identical launch again outside the agent's sandbox, with no error banner; `incomplete`, any other `no-verdict`, a missing verdict line, and a probe reporting `REVIEW_AVAILABLE=0` file nothing and go to the next section.
+What each verdict leads to here: `approved` files the issue from `<draft-path>` (**Write it**, below), which an approved review leaves holding the approved issue, the reviewer's edit included; `changes-requested` folds the comments in and re-opens the review on the revised draft; `rejected` files nothing and stops, with no fallback; `no-verdict` with `raw.exitCode` `undecided` asks Accept, Reject, or Reopen and acts on the answer (`${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md`); `sandboxed` runs the identical launch again outside the agent's sandbox, with no error banner; `incomplete`, any other `no-verdict`, a missing verdict line, and a probe reporting `REVIEW_AVAILABLE=0` file nothing and go to the next section.
 
 ### When the review didn't grade it
 
-Walk the ladder in `${CLAUDE_PLUGIN_ROOT}/guides/review-fallback.md` with the drafted body as the artifact; the document rungs apply. In the chat rung, the update path presents the diff against `<current-path>` (`git --no-pager diff --no-index <current-path> <draft-path>`, pasted into a fenced `diff` block) and the create path the full body, each under the manifest's link, title, and metadata lines.
+Walk the ladder in `${CLAUDE_PLUGIN_ROOT}/guides/review-fallback.md` with the draft file as the artifact; the document rungs apply. In the chat rung, the update path presents the diff against `<current-path>` (`git --no-pager diff --no-index <current-path> <draft-path>`, pasted into a fenced `diff` block) and the create path the whole file, front matter included, each under the manifest's link line.
 
 Then ask the guide's question (`AskUserQuestion`, header `Unreviewed`), following `${CLAUDE_PLUGIN_ROOT}/guides/asking-for-approval.md`: the question alone in its message, after the draft is on screen, and the draft (the link line, title, metadata line, and body or diff) as the `preview` of the option that writes it. This skill's options:
 
@@ -256,16 +284,26 @@ An answer typed in place of these is the change the user wants: revise and open 
 
 Reached on an `approved` review, or on the ⚠️ choice above. On a 401/403 or similar auth failure, surface it and ask the user to refresh credentials. Don't silently fall back to copy-only (per the fail-fast-on-auth rule).
 
-`anchor` assigns new issues to you, and applies the labels and milestone from Step 5 in the same write. The canonical invocations — including the `glab api`-then-`glab issue update` two-step GitLab needs for a file-sourced body, and the update-from-file forms — live in the bundled forge cookbook (`${CLAUDE_PLUGIN_ROOT}/guides/forge-cookbook.md`), sections "Issue create", "Issue description update from a file", and "Labels and milestones".
+Read the approved file back first. Its front matter is what the reviewer approved, so it's what the write sets, whatever Step 5 proposed:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/issue-draft.sh" split <draft-path> [--against <current-path>]
+```
+
+It prints `TITLE=`, one `LABEL=` per label, `MILESTONE=` (empty for none), and `BODY_FILE=`, the body alone, which is what the forge takes. On an update, `--against` adds what the review changed: `TITLE_CHANGED=`, an `ADD_LABEL=` or `REMOVE_LABEL=` per label, and `MILESTONE_CHANGED=`. A removal there is the reviewer's own edit, so it's asked for (ISSUES-10). On `ISSUE_DRAFT_ERROR=`, the reviewer's edit left the file out of shape: say what it names and reopen the review on the file as they left it. Nothing is written.
+
+A label or milestone the reviewer typed has to be one the project defines (Step 5's listing; open milestones only). One that isn't goes to the user with `AskUserQuestion`, offering the close matches the listing has. Never create it.
+
+`anchor` assigns new issues to you, and applies the labels and milestone in the same write. The canonical invocations — including the `glab api`-then-`glab issue update` two-step GitLab needs for a file-sourced body, and the update-from-file forms — live in the bundled forge cookbook (`${CLAUDE_PLUGIN_ROOT}/guides/forge-cookbook.md`), sections "Issue create", "Issue description update from a file", and "Labels and milestones".
 
 When a target resolved (see **Target repo**), retarget these off the cwd repo: add `-R <TARGET_PROJECT>` to the `gh issue` calls; on GitLab substitute the URL-encoded `TARGET_PROJECT` for `:fullpath` and add `--hostname <TARGET_HOST>` on the `glab api` calls, and `-R <TARGET_URL>` on `glab issue update`.
 
-Repeat `--label` per label; drop a metadata flag entirely where Step 5 settled on none.
+Repeat `--label` per `LABEL=` (`ADD_LABEL=` on an update); drop a metadata flag entirely where the file holds none, and on an update, every flag for something the review didn't change.
 
-**Local images go up with the write.** When the draft embeds a screenshot by local path, run this first, on the draft about to be written:
+**Local images go up with the write.** When the body embeds a screenshot by local path, run this first, on the body about to be written:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/host-images.sh" <draft-path> [--repo <path>]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/host-images.sh" <BODY_FILE> [--repo <path>]
 ```
 
 On GitLab it uploads each image and rewrites its reference to the hosted url, so the calls below need nothing more. On GitHub it prints one `ATTACH=<path>` per image: add `--attach <path>` for each to the `gh issue create` / `gh issue edit` below, and `gh` uploads them and points the references at them. `IMAGES=0` means there's nothing to add. On `IMAGE_ERROR=`, surface it and stop; nothing was uploaded or written.
@@ -274,23 +312,25 @@ On GitLab it uploads each image and rewrites its reference to the hosted url, so
 
 ```bash
 # GitHub — create
-gh issue create --title "<title>" --body-file <draft-path> --assignee @me \
-  --label "<label>" --milestone "<milestone title>"
+gh issue create --title "<TITLE>" --body-file <BODY_FILE> --assignee @me \
+  --label "<LABEL>" --milestone "<MILESTONE>"
 
-# GitHub — update (edit has no --label; --add-label adds without replacing)
-gh issue edit <num> --body-file <draft-path> \
-  --add-label "<label>" --milestone "<milestone title>"
+# GitHub — update (edit has no --label; --add-label adds without replacing).
+# --title on TITLE_CHANGED=1; on MILESTONE_CHANGED=1, --milestone, or
+# --remove-milestone where MILESTONE is empty.
+gh issue edit <num> --body-file <BODY_FILE> --title "<TITLE>" \
+  --add-label "<ADD_LABEL>" --remove-label "<REMOVE_LABEL>" --milestone "<MILESTONE>"
 ```
 
 ```bash
 # GitLab — create (API form so the body can come from a file), then the
 # assignee and metadata in one porcelain follow-up
-glab api -X POST projects/:fullpath/issues -F title="<title>" -F "description=@<draft-path>"
-glab issue update <iid> --assignee <username> --label "<a,b>" --milestone "<milestone title>"
+glab api -X POST projects/:fullpath/issues -F title="<TITLE>" -F "description=@<BODY_FILE>"
+glab issue update <iid> --assignee <username> --label "<a,b>" --milestone "<MILESTONE>"
 
-# GitLab — update
-glab api -X PUT projects/:fullpath/issues/<iid> -F "description=@<draft-path>"
-glab issue update <iid> --label "<a,b>" --milestone "<milestone title>"
+# GitLab — update (-F title only on TITLE_CHANGED=1; -m "" clears a milestone)
+glab api -X PUT projects/:fullpath/issues/<iid> -F "description=@<BODY_FILE>" -F title="<TITLE>"
+glab issue update <iid> --label "<added,…>" --unlabel "<removed,…>" --milestone "<MILESTONE>"
 ```
 
 After the issue lands, print its URL, and announce it so a sibling that resolves
@@ -299,7 +339,7 @@ your prose:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/announce.sh" issue.created \
-  "uri=<issue url>" "title=<title>"
+  "uri=<issue url>" "title=<TITLE>"
 ```
 
 On a create only. Adding to an issue that already existed announces nothing: the

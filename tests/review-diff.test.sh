@@ -629,10 +629,17 @@ ok "revdiff: e opens the resolved editor, and a drafted file's box names it"
 
 # --name gives the file the reviewed object's reference, and a note on it comes
 # back under that name.
-REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## acme#7.issue-body.md:1 (+)\nsay why'
+REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## acme#7.issue.md:1 (+)\nsay why'
 o=$(run --skill issue --mode diff --files "$work/current.md" "$work/draft.md" --name 'acme#7'); j=$(json_of "$o")
-grep -qxF -- '--only=acme#7.issue-body.md' "$work/files.args" || fail "--name and the artifact should name the file: $(cat "$work/files.args")"
-[ "$(jq -r '.comments[0] | "\(.file):\(.startLine) \(.body)"' <<<"$j")" = "acme#7.issue-body.md:1 say why" ] || fail "--name note: $j"
+grep -qxF -- '--only=acme#7.issue.md' "$work/files.args" || fail "--name and the artifact should name the file: $(cat "$work/files.args")"
+[ "$(jq -r '.comments[0] | "\(.file):\(.startLine) \(.body)"' <<<"$j")" = "acme#7.issue.md:1 say why" ] || fail "--name note: $j"
+# An issue isn't the branch's: a new one goes by the repo it's filed in, and
+# with no prior version it is a new issue.
+REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT=""
+run --skill issue --mode diff --files "$work/none.md" "$work/draft.md" --name beacon >/dev/null
+grep -qxF -- '--only=beacon.new-issue.md' "$work/files.args" || fail "a new issue is <repo>.new-issue.md: $(cat "$work/files.args")"
+run --skill issue --mode diff --files "$work/none.md" "$work/draft.md" >/dev/null
+grep -qxF -- '--only=repo.new-issue.md' "$work/files.args" || fail "a new issue with no --name goes by the repo alone: $(cat "$work/files.args")"
 rc=0; run --mode diff --files "$work/current.md" "$work/draft.md" --name 'group/acme#7' >/dev/null 2>&1 || rc=$?
 [ "$rc" = 64 ] || fail "--name holding a / should exit 64, got $rc"
 unset REVDIFF_TREE_CAPTURE REVDIFF_ARGS_FILE
@@ -644,7 +651,7 @@ printf 'the draft\n' > "$work/edit-draft.md"
 REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT=""
 o=$(REVDIFF_STUB_EDIT='the draft, edited' run --skill issue --mode diff --files "$work/current.md" "$work/edit-draft.md" 2>/dev/null); j=$(json_of "$o")
 [ "$(jq -r .verdict <<<"$j")" = changes-requested ] || fail "an edited draft should come back for approval: $j"
-[ "$(jq -r '.editedFields[0] | "\(.target) \(.edited)"' <<<"$j")" = "issue-body the draft, edited" ] || fail "the edit should ride in editedFields: $j"
+[ "$(jq -r '.editedFields[0] | "\(.target) \(.edited)"' <<<"$j")" = "issue the draft, edited" ] || fail "the edit should ride in editedFields: $j"
 [ "$(cat "$work/edit-draft.md")" = "the draft, edited" ] || fail "the edit should be written over the draft: $(cat "$work/edit-draft.md")"
 o=$(run --skill issue --mode diff --files "$work/current.md" "$work/edit-draft.md"); j=$(json_of "$o")
 [ "$(jq -r '"\(.verdict) \(.editedFields | length)"' <<<"$j")" = "approved 0" ] || fail "an unedited accept is approved: $j"
