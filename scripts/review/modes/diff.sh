@@ -146,6 +146,17 @@ emit_review() {
   choice_file=$(mktemp -u "${TMPDIR:-/tmp}/anchor-review-choice.XXXXXX")
   palette_file=$(mktemp "${TMPDIR:-/tmp}/anchor-review-palette.XXXXXX")
 
+  # The editor revdiff's `e` opens a file in, and its ctrl+e a note in: the one
+  # an `edit` review would open (anchor.edit.tool, then git's chain), so a draft
+  # handed to the editor from inside the review lands in the editor the user
+  # configured rather than in revdiff's own $EDITOR fallback. The host's launch
+  # script carries EDITOR and VISUAL into the pane (DIFF-26). Empty where none
+  # resolves, which leaves the environment's own.
+  review_editor=$(anchor_editor_resolve)
+  if [[ -n "$review_editor" ]]; then
+    export EDITOR="$review_editor" VISUAL="$review_editor"
+  fi
+
   ! declare -F diff_tool_before >/dev/null || diff_tool_before
 
   # A review of items confirms in the pane every time it closes, counting the

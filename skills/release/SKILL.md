@@ -273,11 +273,13 @@ published body, `bump-commit` and `dispatch-triggered` put them in a commit.
 The workflow owns the bump; the notes never enter a commit, so they get the review
 gate themselves.
 
-Which mode takes the notes follows the subject. An empty
-`RELEASE_NOTES_BASELINE` — nothing accrued yet — makes the notes all new, so the
-`edit` mode takes them: they open in the user's editor and whatever they
-save *is* the notes. A baseline with sections already in it has real hunks, so
-`diff` takes it. An editor with nowhere to open gives way to `diff`.
+The notes open in `diff` mode, in revdiff, against `RELEASE_NOTES_BASELINE`:
+an empty baseline (nothing accrued yet) shows them with every line added, and a
+baseline with sections already in it shows real hunks. A file the user edited
+with `e` comes back in `editedFields`, already written over the notes. Notes on
+an empty baseline whose revdiff can't open give way to `edit` where an editor
+can (`REVIEW_MODE_CONFIGURED=diff`): they open in the user's editor and whatever
+they save *is* the notes.
 
 Run it as the review loop in `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md`
 describes — probe, background launch, manifest, chat feedback while it's open,

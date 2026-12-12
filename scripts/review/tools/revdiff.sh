@@ -163,16 +163,26 @@ revdiff_sgit() {
     -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"
 }
 
+# The name a --files review's draft goes by in the file list, which is the first
+# thing the reviewer reads: what it is, and whose (`anchor_draft_name`:
+# `anchor#7.description.md`, `beacon.new-issue.md`). The right side's own name
+# where neither is known.
+# shellcheck disable=SC2154
+revdiff_draft_name() {
+  local base name
+  base=$(basename "$files_right")
+  name=$(anchor_draft_name "${base##*.}")
+  printf '%s' "${name:-$base}"
+}
+
 # A --files review as a scratch repo: the left side committed as the base, the
 # right side written over it and staged, so the review is the tree against
-# HEAD, and the file goes by the reviewed object's reference where the caller
-# named one, the right side's own name otherwise. The review then runs as a
+# HEAD, under the name revdiff_draft_name gives it. The review then runs as a
 # range review there, header included.
 # shellcheck disable=SC2154
 revdiff_files_scratch() {
   local name stat
-  name=$(basename "$files_right")
-  [[ -z "${files_name:-}" ]] || name="$files_name.${name##*.}"
+  name=$(revdiff_draft_name)
   revdiff_scratch=$(anchor_tmpdir anchor-revdiff-files)
   git init --quiet "$revdiff_scratch"
   ! grep -q '[^[:space:]]' "$files_left" 2>/dev/null || cp "$files_left" "$revdiff_scratch/$name"
@@ -229,7 +239,16 @@ revdiff_header() {
     || printf '/%s\n' "$REVDIFF_CONTEXT_FILE" >> "$exclude"
   body=$(jq -r '.[] | select(.label == "body") | .value' <<<"$review_details_json")
   {
-    printf '# %s\n\n' "$review_title"
+    # A commit review's headline is what the reviewer is approving: the commit,
+    # its changes and its message together. The message goes below the box
+    # under its own heading, whole, subject and body as it will be committed, so
+    # it reads as the message rather than as the review's own title with prose
+    # after the instructions.
+    if [[ -n "${message_file:-}" ]]; then
+      printf '# Commit\n\n'
+    else
+      printf '# %s\n\n' "$review_title"
+    fi
     if [[ -n "$repo" ]]; then
       where="\`$repo\`"
       [[ -z "$repo_url" ]] || where="[$repo]($repo_url)"
@@ -262,7 +281,14 @@ revdiff_header() {
     revdiff_reply_lines=$(jq -c --argjson a "$from" --argjson b "$(awk 'END { print NR }' "$path")" '. + [[$a, $b]]' <<<"$revdiff_reply_lines")
   fi
   {
-    anchor_review_box diff "$review_tool" "done, approve" "done, reject"
+    # A drafted file is one the reviewer may rather type into than note, so its
+    # box names the key that hands it to their editor; an edit there is carried
+    # back as editedFields (DIFF-45). A changeset's files are the change itself,
+    # edited in the working tree after the review rather than during it.
+    local box_editor=()
+    [[ -z "$revdiff_draft_copy" || -z "${review_editor:-}" ]] \
+      || box_editor=(--editor "$(revdiff_editor_name "$review_editor")")
+    anchor_review_box ${box_editor[@]+"${box_editor[@]}"} diff "$review_tool" "done, approve" "done, reject"
     printf '\n'
     value=$(revdiff_detail commit)
     if [[ -n "$value" ]]; then
@@ -277,6 +303,7 @@ revdiff_header() {
       [[ -n "$label" ]] && printf '%s: %s\n' "$label" "$value"
     done < <(jq -r '.[] | select(.label | IN("body","repo","branch","on top of","commit","author","base","commits","summary","range","next","opened by") | not)
       | "\(.label)\u001f\(.value | gsub("\n"; " "))"' <<<"$review_details_json")
+    [[ -z "${message_file:-}" ]] || printf '## Message\n\n%s\n' "$review_title"
     [[ -z "$body" ]] || printf '\n%s\n' "$body"
     [[ -z "${review_notes_md:-}" || ! -s "${review_notes_md%.md}-context.md" ]] \
       || cat "${review_notes_md%.md}-context.md"
@@ -286,6 +313,13 @@ revdiff_header() {
     cat "$review_reply/reply.md" >> "$path"
     revdiff_reply_lines=$(jq -c --argjson a "$from" '. + [[$a, 1e9]]' <<<"$revdiff_reply_lines")
   fi
+}
+
+# The editor as the reviewer knows it: the program's own name, without its path
+# or the flags anchor's resolution adds (`code --wait` is VS Code's `code`).
+revdiff_editor_name() {
+  local first="${1%% *}"
+  printf '%s' "${first##*/}"
 }
 
 diff_tool_cleanup() {

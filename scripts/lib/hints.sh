@@ -9,8 +9,10 @@
 #                                 qualifier is `edit` for an editor review, and
 #                                 for a diff review the Review box's own slug:
 #                                 `diff`, `review-read`, or `items`
-#   anchor_revdiff_hints <bin>    revdiff's keys for stepping and annotating, read
-#                                 from the bindings <bin> has
+#   anchor_revdiff_hints <bin> [editor]
+#                                 revdiff's keys for stepping and annotating, read
+#                                 from the bindings <bin> has, and with <editor>
+#                                 the key that opens the file in it
 #   anchor_hints_off              how to hide the hints, last in an editor
 #                                 review's box
 
@@ -33,21 +35,25 @@ anchor_revdiff_key() {
 # Read from the bindings this revdiff actually has, so a remapped key is named
 # as remapped: the hunk keys on one row, back on the left and on on the right,
 # where the arrows cue the direction, then, after a blank row, one key row
-# (lib/callout.sh's anchor_box_key) for each kind of note. A key whose action
-# has none is left out, and a row with neither. The tab splits the hunk row
-# across the box.
+# (lib/callout.sh's anchor_box_key) for each kind of note, and where the review
+# names an editor, one for handing the file to it: the way to type a change
+# rather than note it, offered per file beside the notes rather than as a review
+# of its own (DIFF-45). A key whose action has none is left out, and a row with
+# neither. The tab splits the hunk row across the box.
 anchor_revdiff_hints() {
   local keys
   keys=$("$1" --dump-keys) || {
     echo "$1 --dump-keys failed, so (context).md names no keys" >&2
     return 0
   }
-  local next prev line_note file_note out="" notes=""
+  local next prev line_note file_note edit_key="" out="" notes="" editor="${2:-}"
   next=$(anchor_revdiff_key next_hunk <<<"$keys"); prev=$(anchor_revdiff_key prev_hunk <<<"$keys")
   line_note=$(anchor_revdiff_key confirm <<<"$keys"); file_note=$(anchor_revdiff_key annotate_file <<<"$keys")
+  [[ -z "$editor" ]] || edit_key=$(anchor_revdiff_key open_file_in_editor <<<"$keys")
   [[ -z "$prev$next" ]] || out="${prev:+$prev ← prev}"$'\t'"${next:+next → $next}"$'\n'
   [[ -z "$line_note" ]] || notes+=$(anchor_box_key "${line_note//\`/}" "note this line")$'\n'
   [[ -z "$file_note" ]] || notes+=$(anchor_box_key "${file_note//\`/}" "note this file")$'\n'
+  [[ -z "$edit_key" ]] || notes+=$(anchor_box_key "${edit_key//\`/}" "edit this file in $editor")$'\n'
   [[ -z "$notes" ]] || out+="${out:+$'\n'}$notes"
   printf '%s' "$out"
 }

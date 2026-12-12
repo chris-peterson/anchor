@@ -8,14 +8,15 @@
 #
 # Sourced only; the caller sources lib/callout.sh and lib/hints.sh first.
 #
-#   anchor_review_box [--about <text>] <slug> <bin> <approve> <reject>
+#   anchor_review_box [--about <text>] [--editor <name>] <slug> <bin> <approve> <reject>
 #                         the box for a review that ends approved or rejected:
 #                         <approve> and <reject> are what the `ZZ` and `ZQ`
 #                         rows say. With hints on (anchor.<slug>.hints,
 #                         CONFIG-21), <bin>'s keys come first, then <about>,
 #                         then the done rows, and the box closes on how to
 #                         dismiss the hints; with hints off it holds the done
-#                         rows alone
+#                         rows alone. --editor names the editor revdiff's `e`
+#                         opens, adding that key to the note keys
 #   anchor_items_box <bin>
 #                         the box for a review of items (a batch, a review
 #                         round's items pass), whose choice the pane's confirm
@@ -32,10 +33,11 @@ ANCHOR_REVIEW_BOX_TITLE="Review"
 ANCHOR_REVIEW_DISMISS='*Add a note on this line to dismiss these hints.*'
 
 anchor_review_box() {
-  local about="" finish keys
+  local about="" editor="" finish keys
   while [[ "${1:-}" == --* ]]; do
     case "$1" in
       --about) about=$2 ;;
+      --editor) editor=$2 ;;
       *) echo "anchor_review_box: unknown option $1" >&2; return 64 ;;
     esac
     shift 2
@@ -45,7 +47,7 @@ anchor_review_box() {
     anchor_box "$finish" "$ANCHOR_REVIEW_BOX_TITLE"
     return
   fi
-  keys=$(anchor_revdiff_hints "$2")
+  keys=$(anchor_revdiff_hints "$2" "$editor")
   anchor_box "$(printf '%s\n' \
     ${keys:+"$keys"} ${keys:+''} \
     ${about:+"$about"} ${about:+''} \

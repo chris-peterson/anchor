@@ -151,8 +151,13 @@ ok "edit: the buffer is named repo@branch.artifact, in a directory of its own"
 EDITOR_BUFFER_CAPTURE="$work/named.txt" GIT_EDITOR=plain-editor \
   run --skill issue --mode edit --files "$prior" "$draft" --name 'acme#7' >/dev/null
 buffer_path=$(cat "$work/named.txt.path")
-[ "${buffer_path##*/}" = 'acme#7.md' ] || fail "--name should name the buffer, got ${buffer_path##*/}"
-ok "edit: --name names the buffer for the object it edits"
+[ "${buffer_path##*/}" = 'acme#7.issue.md' ] || fail "--name should name the buffer, got ${buffer_path##*/}"
+: > "$work/no-prior.md"
+EDITOR_BUFFER_CAPTURE="$work/new-issue.txt" GIT_EDITOR=plain-editor \
+  run --skill issue --mode edit --files "$work/no-prior.md" "$draft" --name beacon >/dev/null
+buffer_path=$(cat "$work/new-issue.txt.path")
+[ "${buffer_path##*/}" = 'beacon.new-issue.md' ] || fail "a new issue's buffer is <repo>.new-issue.md, got ${buffer_path##*/}"
+ok "edit: --name names the buffer for the object it edits, as revdiff names it"
 
 # The draft opens on the first line. Below the scissors, the flow that opened
 # the review and what approving hands it come first, and the diff names its
@@ -426,7 +431,7 @@ ok "edit: a markdown draft's context sits in an HTML comment"
 # --- the artifact target follows the invoking skill ------------------------
 export EDITOR_STUB_MODE=replace EDITOR_STUB_TEXT='## Issue body'
 o=$(run --skill issue --mode edit --files "$prior" "$(draft_copy issue)"); j=$(json_of "$o")
-[ "$(jq -r '.editedFields[0].target' <<<"$j")" = issue-body ] || fail "issue -> issue-body"
+[ "$(jq -r '.editedFields[0].target' <<<"$j")" = issue ] || fail "issue -> issue"
 o=$(run --skill release --mode edit --files "$prior" "$(draft_copy release)"); j=$(json_of "$o")
 [ "$(jq -r '.editedFields[0].target' <<<"$j")" = release-notes ] || fail "release -> release-notes"
 ok "edit: editedFields target follows --skill"
@@ -641,9 +646,10 @@ git -C "$repo" config --unset anchor.reviewBackend || true
 ok "mode: the superseded anchor.reviewBackend key does nothing, and says so"
 unset EDITOR_BUFFER_CAPTURE
 
-# ====================== the subject-picked mode (CONFIG-15) ================
-# The mode follows what the review is about, and there is no key that says
-# otherwise — only whether the shape it picked can actually open.
+# ====================== the default mode (CONFIG-15) =======================
+# Every review is `diff`, and there is no key that says otherwise — only
+# whether revdiff can actually open, and where it can't, whether a first
+# draft's editor can stand in.
 cat > "$bin/revdiff" <<'EOF'
 #!/usr/bin/env bash
 [ "${1:-}" != --version ] || { echo "version: ${REVDIFF_STUB_VERSION:-v1.14.0}"; exit 0; }
@@ -651,25 +657,21 @@ exit 0
 EOF
 chmod +x "$bin/revdiff"
 
-# The default reads the subject, not the skill that asked — so the same skill
-# lands in either tool depending on what it is about to review, and every skill
-# lands in the same one for the same subject.
+# Every review opens in revdiff, whichever skill asked and whatever the subject:
+# a lone first draft reads as the document with every line added, and the
+# editor is a key inside the review rather than the shape of one.
 for skill in prepare-review issue release commit review; do
-  for left in "$nothing" "$blank"; do
+  for left in "$nothing" "$blank" "$prior"; do
     o=$( cd "$repo" && PATH="$bin:/usr/bin:/bin" ANCHOR_EDITOR_LAUNCHER="$bin/stub-editor.sh" \
-         bash "$dispatch" --skill "$skill" --probe --files "$left" "$draft" )
-    [ "$(key_of REVIEW_MODE "$o")" = edit ] \
-      || fail "$skill with nothing to diff against should default to edit mode"
+         ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh" \
+         bash "$dispatch" --skill "$skill" --probe --files "$left" "$draft" </dev/null )
+    [ "$(key_of REVIEW_MODE "$o")" = diff ] \
+      || fail "$skill on $(basename "$left") should default to diff mode, got: $o"
+    [ "$(key_of REVIEW_MODE_SOURCE "$o")" = subject ] || fail "the default is the subject's: $o"
+    [ -z "$(key_of REVIEW_MODE_CONFIGURED "$o")" ] || fail "nothing gave way: $o"
   done
 done
-ok "default: one file with no prior version opens the editor, whichever skill asked"
-
-for skill in prepare-review issue release commit review; do
-  o=$(probe --skill "$skill" --probe --files "$prior" "$draft")
-  [ "$(key_of REVIEW_MODE "$o")" = diff ] \
-    || fail "$skill with a prior version to diff against should default to diff mode"
-done
-ok "default: a subject with a prior version opens the diff viewer, whichever skill asked"
+ok "default: every --files review opens revdiff, a first draft included, whichever skill asked"
 
 for skill in commit review; do
   o=$(probe --skill "$skill" --probe)
@@ -677,23 +679,34 @@ for skill in commit review; do
 done
 ok "default: a git range opens the diff viewer with nothing configured"
 
-# The mode gives way (DIFF-11) only to a `diff` review that can actually open,
-# and both modes now draw from one host set — so with no terminal anywhere there
-# is nothing to give way to, and the subject's `edit` is kept. Keeping it is the
-# more useful answer: its report names the editor problem, where a give-way would
-# trade it for a viewer problem the user is no closer to fixing.
+# Where revdiff can't open, a lone first draft gives way to an editor that can
+# (DIFF-11): handing over the whole document is a review of it, where a
+# changeset or a revision has nothing an editor can show in its place.
+mv "$bin/revdiff" "$bin/revdiff.away"
+o=$( cd "$repo" && PATH="$bin:/usr/bin:/bin" ANCHOR_EDITOR_LAUNCHER="$bin/stub-editor.sh" \
+     ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh" \
+     bash "$dispatch" --skill prepare-review --probe --files "$nothing" "$draft" </dev/null )
+[ "$(key_of REVIEW_MODE "$o")" = edit ]            || fail "a first draft with no revdiff should give way to edit: $o"
+[ "$(key_of REVIEW_MODE_CONFIGURED "$o")" = diff ] || fail "the give-way names the mode it stood in for: $o"
+[ "$(key_of REVIEW_AVAILABLE "$o")" = 1 ]          || fail "the editor it gave way to can open: $o"
+ok "give way: a first draft with no revdiff opens in the editor"
+
+o=$( cd "$repo" && PATH="$bin:/usr/bin:/bin" ANCHOR_EDITOR_LAUNCHER="$bin/stub-editor.sh" \
+     ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh" \
+     bash "$dispatch" --skill prepare-review --probe --files "$prior" "$draft" </dev/null )
+[ "$(key_of REVIEW_MODE "$o")" = diff ]   || fail "a revision with no revdiff should stay diff: $o"
+[ "$(key_of REVIEW_AVAILABLE "$o")" = 0 ] || fail "and report unavailable: $o"
+key_of REVIEW_UNUSABLE "$o" | grep -qF 'revdiff' || fail "naming revdiff: $o"
+ok "give way: a revision with no revdiff stops on revdiff rather than opening the editor"
+mv "$bin/revdiff.away" "$bin/revdiff"
+
+# With nowhere to open either mode, there is nothing to give way to, and the
+# report names revdiff, the tool the review is for.
 o=$(probe --skill prepare-review --probe --files "$nothing" "$draft")
-[ "$(key_of REVIEW_MODE "$o")" = edit ]        || fail "with no host for either mode, the subject's edit should be kept"
+[ "$(key_of REVIEW_MODE "$o")" = diff ]        || fail "with no host for either mode, diff should be kept: $o"
 [ "$(key_of REVIEW_AVAILABLE "$o")" = 0 ]      || fail "kept, and reported unavailable"
 [ "$(key_of REVIEW_EDIT_AVAILABLE "$o")" = 0 ] || fail "the edit axis should say the editor rung is out too"
-ok "default: with nowhere to open either mode, the subject's mode is kept"
-
-# Given a host, the subject's `edit` reaches an editor, so there is no occasion
-# to give way at all.
-o=$(probe_hosted --skill prepare-review --probe --files "$nothing" "$draft")
-[ "$(key_of REVIEW_MODE "$o")" = edit ]   || fail "a reachable editor should keep the subject's edit mode"
-[ "$(key_of REVIEW_AVAILABLE "$o")" = 1 ] || fail "an editor with a host is available"
-ok "default: a single file with a host to open it in stays in edit mode"
+ok "give way: with nowhere to open either mode, diff is kept"
 
 # A *configured* one is kept and reports the missing piece itself.
 o=$(probe --skill prepare-review --probe --mode edit --files "$prior" "$draft")

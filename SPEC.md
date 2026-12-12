@@ -48,7 +48,9 @@ behavior, not an independent authority — review them against the source.
   output by an adapter. Defined under DIFF.
 - **Review mode** — the shape a review takes: `edit`, where the reviewer is handed
   the drafted artifact and what they save is the artifact, or `diff`, where they
-  are shown a changeset and comment on it. Picked by the subject (CONFIG-15).
+  are shown a changeset and comment on it. Every review is `diff`; `edit` runs
+  only when asked for, or standing in for a first draft revdiff can't open
+  (CONFIG-15, DIFF-11).
 - **Review tool** — the tool that runs a mode: the user's editor in `edit`, a
   viewer in `diff`. A mode may have several; the two questions are resolved
   apart, so a new viewer is not a new mode.
@@ -1303,9 +1305,15 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   the author where several do, and attaching none where none does.
 - **[ISSUES-10]** Where the issue already exists, the system shall only add the
   labels and milestone it lacks, and shall not remove or replace the ones already on
-  it.
-- **[ISSUES-11]** The system shall present the labels and milestone with the drafted
-  body for one approval rather than gating them separately.
+  it unless the reviewer does so in the review.
+- **[ISSUES-11]** The system shall present the title, labels, and milestone with
+  the drafted body for one approval rather than gating them separately: as front
+  matter in the one file the reviewer reads and can edit, over the body, and on an
+  update diffed against the issue as it stands in the same shape. The write shall
+  set what the approved file holds, refusing a label or milestone the project
+  does not define (ISSUES-07). Details beside the file can only be commented on, so
+  a label the reviewer wanted changed was a note for the agent to carry back into
+  a draft it couldn't show them.
 - **[ISSUES-12]** The system shall head that presentation with a link to where the
   write lands — the target project's issue list on a create, the issue itself on an
   update — above the title and the labels and milestone.
@@ -1318,7 +1326,7 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   calendar date the reviewer approved, and shall report a stored date that
   differs from it.
 - **[ISSUES-15]** When the system has drafted a single issue, it shall open the
-  draft in a review tool (`edit` mode on a create, `diff` on an update) before
+  draft in a review tool (`diff`, on a create as on an update) before
   asking anything about writing it, and shall ask in chat only where the review
   did not grade the draft.
 
@@ -1487,7 +1495,7 @@ this" nullability from SARIF's `notApplicable`.
     quote?:      string,        // the context-file lines a note there sat on
     raw?:        string         // the tool's verbatim comment text
   }],
-  editedFields: [{ target: "commit-message" | "description" | "issue-body" | "release-notes",
+  editedFields: [{ target: "commit-message" | "description" | "issue" | "release-notes",
                    original?: string, edited: string }],
   capabilities: {
     producesVerdict: bool, perHunkReview: bool,
@@ -1551,19 +1559,19 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-09]** The system shall carry each comment's tool-verbatim text in
   `raw` so feedback the normalization cannot represent is not lost.
 - **[DIFF-11]** The system shall resolve both axes against what can actually
-  open. On the **mode** axis: a mode the subject picked (CONFIG-15) that cannot
-  open — `edit` with no editor to reach (DIFF-16, DIFF-17) — shall give way to
-  one that *can*, since it is a choice nobody made; a mode the caller
-  asked for explicitly shall be kept whether or not it can open, so its own report
-  names the missing piece, substituting a viewer for a requested `edit` answering a
-  different question than the caller asked. Giving way requires the other mode to
-  be openable in full, program and host together (DIFF-25a): where neither can
-  open, the subject's mode is kept, because a report naming the editor that is
-  missing serves the user better than one naming a viewer they are no closer to
-  reaching. On the **tool** axis there is no substitution: `diff` runs revdiff
-  (CONFIG-15a), reported whether or not it is installed, and a revdiff that
-  cannot run stops the review (DIFF-48) rather than opening a viewer with no
-  verdict to give.
+  open. On the **mode** axis: where the default `diff` (CONFIG-15) cannot open
+  and the review is one drafted file with no prior version, it shall give way to
+  an `edit` review that can open, program and host together (DIFF-25a), since
+  the default is a choice nobody made and handing over a whole document is a
+  review of it; no other subject gives way, since a changeset or a revision has
+  nothing an editor can show in its place. Where neither can open, `diff` is
+  kept and its report names revdiff. A mode the caller asked for explicitly
+  shall be kept whether or not it can open, so its own report names the missing
+  piece, substituting one shape for another answering a different question than
+  the caller asked. On the **tool** axis there is no substitution: `diff` runs
+  revdiff (CONFIG-15a), reported whether or not it is installed, and a revdiff
+  that cannot run stops the review (DIFF-48) rather than opening a viewer with
+  no verdict to give.
 - **[DIFF-12]** If the dispatcher reports no parseable verdict — no
   `REVIEW_VERDICT` line, empty output, or output the consumer cannot read — then
   the system shall treat the review as `no-verdict`, halt the action the review
@@ -1592,9 +1600,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   format: `#` lines under git's own `# ---- >8 ----` line for a commit message,
   an HTML comment for markdown.
 - **[DIFF-13a]** The system shall name the `edit` buffer for the object under
-  review, by the reference its caller passes (`--name`: `<repo>#<number>`,
-  `<repo>!<iid>`, `<repo>@<version>`) and otherwise by the repo, the branch, and
-  the artifact, in a directory of its own, and shall
+  review as DIFF-43 names a drafted file, by the reference its caller passes
+  (`--name`: `<repo>#<number>`, `<repo>!<iid>`, `<repo>@<version>`) and the
+  artifact, in a directory of its own, and shall
   start an editor that shows paths relative to its working directory in that
   directory. The buffer's name is what an editor's title or status line shows,
   and a random temp path there says nothing about which review is open; a
@@ -1853,7 +1861,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   upgrade. Either way the probe shall report it unavailable with the same
   reason, and the consuming skill shall stop with that reason and publish
   nothing rather than take the fallback ladder (DIFF-20), since every `diff`
-  review needs revdiff and the fix is an install the user makes once. An older
+  review needs revdiff and the fix is an install the user makes once. A first
+  draft that gave way to `edit` (DIFF-11) is the exception: it is not a `diff`
+  review. An older
   revdiff ignores the setting without an error, so a review run on one would let
   the reviewer step past notes and finish believing they had read them all.
 - **[DIFF-49]** When a revdiff review closes with nothing of the reviewer's (no
@@ -1985,8 +1995,8 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   `editedFields`. The buffer shall name the status and revdiff, the viewer it
   switches to (CONFIG-15a). An
   edit review answers a draft that needs a small fix; a change the reviewer
-  wants made rather than makes is a note, and the mode the subject picked has
-  nowhere to leave one.
+  wants made rather than makes is a note, and `edit` has nowhere to leave
+  one.
 - **[DIFF-44]** Where an `edit` review opens in Helix or Vim, the system shall
   bind three chords for that review alone: `ZZ` to save and approve, writing the
   buffer whether or not it changed, `ZQ` to
@@ -2004,6 +2014,15 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   `approveIntent` true (CONFIRM-08).
   revdiff shows that review in a scratch repo, whose copy of the draft is
   removed when the review closes, so the edit has to be carried out before then.
+  The system shall run revdiff with the editor an `edit` review would open
+  (CONFIG-15a, DIFF-16) as its `EDITOR` and `VISUAL`, and the Review box of a
+  `--files` review shall name the key that opens the file in it, by the
+  editor's own name. Typing a change is the exception to noting it, taken one
+  file at a time, so it is a key in the review rather than a review of its own,
+  and it has to land in the editor the user configured rather than in
+  revdiff's fallback where the environment names none. A changeset's box leaves
+  the key out: its files are edited in the tree after the review, not during
+  it.
 - ~~**[DIFF-46]** Where a revdiff review carries a draft (a `--files` review, or a
   commit message) and an `edit` review could open, the system shall offer a
   third choice in the Review box that relaunches the review in the user's editor, named by
@@ -2025,11 +2044,17 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   name in the top edge and a blank line on either side, in three sections of
   keys, read from the viewer's own bindings: the previous and next change on
   one row, the arrows cueing the direction; then noting a line and a file, one
-  key to a row in a column; then being done, `q` (done), `ZZ` (done, approve),
+  key to a row in a column, and for a drafted file the key that opens it in
+  the editor (DIFF-45); then being done, `q` (done), `ZZ` (done, approve),
   and `ZQ` (done, reject) in the same column (DIFF-42); and last, how to dismiss
   the hints, which leaves the box holding the done rows. The box says only what
   the reviewer does in this step, never what follows it. The commit, the
-  caller's own details, and the body follow every instruction. A review
+  caller's own details, and the body follow every instruction. A review of a
+  commit shall be titled `Commit`, since the reviewer approves its changes and
+  its message together, with the message after the instructions under a
+  `Message` heading, whole, subject and body as it will be committed, so the
+  reviewer reads it as the message rather than as the review's own title with
+  prose after the box. A review
   round's read pass shall carry the same box in the table it writes, saying
   after the note keys that the reviewer need not write the fix and may ask a
   question in a note, its `ZZ` done with nothing to add and its `ZQ` stopping
@@ -2098,10 +2123,16 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-43]** Where the review tool shows a context file only beside a git
   diff, the system shall run a review of two files (`--files`) as a git diff in a
   scratch repository outside the user's checkout: the left side committed, the
-  right side written over it under the reviewed object's reference where the
-  caller passes one (DIFF-13a) and the right side's name otherwise, and the
-  repository removed when the review closes. The right side is a temp file, and
-  its random name says nothing about which issue or CR the reviewer is editing. The review then carries the same context file,
+  right side written over it under a name that says whose draft it is and what
+  it is (the reviewed object's reference where the caller passes one (DIFF-13a),
+  else the repo and branch, then the artifact the invoking skill drafts:
+  `<ref>.description.md`, `<repo>@<branch>.release-notes.md`; an issue goes by
+  its repo, never the branch it was asked from, and one with no prior version
+  is a `new-issue`: `<repo>.new-issue.md`, `<repo>#<number>.issue.md`), the
+  right side's name where neither is known, and the repository removed when the review
+  closes. The right side is a temp file, and its random name says nothing about
+  which issue or CR the reviewer is editing, nor that it is a description
+  rather than an issue body. The review then carries the same context file,
   keys, and Review box as any other (DIFF-36, DIFF-40, DIFF-42). A single drafted
   description, issue body, or release notes is what the reviewer sends out under
   their name, so it needs what approving does stated as much as a changeset does.
@@ -2171,20 +2202,18 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   value into the 1–100 band, saying so once, rather than refusing to draft. The
   defaults shall descend along the lifecycle — issue, commit, CR, release — as
   each step widens the artifact's audience.
-- **[CONFIG-15]** The system shall take a review's mode from its subject and
-  shall offer no configuration key for it: `edit` where the subject is a single
-  file with no prior version to compare against, `diff` everywhere else. Which
-  shape fits is a property of the review rather than a preference — the question
-  is whether it has a diff to show. Text against a blank left side marks every
-  line as added and asks the reviewer to comment their way to a rewrite of a
-  document an editor could have handed them, while real hunks — a left side with
-  text in it, or a git range, which names a base by construction — are what
-  per-hunk annotation is for. A key would only let a user ask for the shape that
-  does not fit, and the shape the subject picked is still not a guarantee that it
-  can open (DIFF-11). The subject rather than the invoking skill decides it, so
-  one skill's review lands in whichever shape fits the review it is actually
-  opening: a first draft and a revision of the same artifact are different
-  subjects.
+- **[CONFIG-15]** The system shall open every review in `diff` mode, a single
+  file with no prior version included, and shall offer no configuration key for
+  the mode. Reading a draft and noting what to change, for the agent to make the
+  edit, is the rule; typing the change by hand is the exception, taken one file
+  at a time with the editor key inside the review (DIFF-45) rather than as a
+  review of its own. A first draft shown against a blank left side reads as the
+  document with every line added, which is the whole document in front of the
+  reviewer with the same notes, Review box, and replies every other review has;
+  an `edit` review has nowhere to leave a note, so a draft that needs a change
+  described rather than typed came back through `ZD` (DIFF-39) to the viewer
+  anyway. A key would only let a user ask for a shape that drops those, and
+  `diff` is still not a guarantee that a review can open (DIFF-11).
 - **[CONFIG-15a]** The system shall make the editor that runs `edit` mode
   configurable: `anchor.edit.tool` names it, ranking above git's own chain
   (DIFF-16) as the narrower statement. The system shall run every `diff` review
