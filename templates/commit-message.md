@@ -28,6 +28,54 @@ characters. Focus on context that isn't obvious from the diff.
 Refs: https://app.clickup.com/t/8a1b2c3d
 ```
 
+## Tense in the body
+
+The subject has one tense, the imperative. The body describes two trees, the
+one before the commit and the one after it, and its tense is how a reader
+running `git log` or `git blame` a year later tells which tree a sentence is
+about:
+
+- **Before this commit**: past tense. *"The image built git 2.39.5."*
+- **What this commit does**: present, or the imperative. *"This commit builds
+  2.55.0"*, *"Build 2.55.0 instead."*
+- **True on both sides**: present. *"The tool's postinstall exits 1 below git
+  2.41.0."*
+
+**The test, run on each sentence while drafting:** read it against the tree
+after the commit. If it's false there, it describes the old state and needs the
+past tense, or a *"Before this change, …"* marker. A present-tense sentence about
+the old tree is a false claim about the code the message ships with.
+
+- Bad: *"The image builds git 2.39.5 from source and installs the latest release
+  of a CLI tool that needs a newer git, so the tool's `npm install -g` step began
+  failing the image build."* The commit bumps `GIT_VERSION` to 2.55.0, so the
+  first clause is false on the tree it describes.
+- Better: *"The image built git 2.39.5 from source and installs the latest
+  release of a CLI tool whose postinstall exits 1 below git 2.41.0, so the
+  tool's `npm install -g` step began failing the image build. Build 2.55.0
+  instead."* The old value is past, the new one present, and the tool's
+  requirement, true on both sides, stays present.
+
+A change that replaces a value always has this shape: the value it replaces in
+the past tense, the value it sets in the present.
+
+**A squash or an amend** describes the tree before the commit it rewrites and
+the tree after the staged changes land on it. The tree in between, after the
+prior commit and before the new changes, never reaches the branch, so the
+combined message doesn't describe it.
+
+**This is where the before-state belongs.** Live artifacts (docs, comments, a
+README) describe only the current state and leave history to the commit
+message; this rule is what lets the commit message hold that history without
+misdescribing the tree. The same goes for the *drift artifacts* a CR
+description avoids (`previously`, `used to`, `the old`): those frame a change by
+what it replaces. Stating the defect the change fixes, in the tense that says
+which tree has it, is not drift.
+
+The rule governs every place `anchor` writes prose that spans a change: this
+body, a squash's combined message, and a CR description, whose
+[template](/templates/cr-description) carries it into a team's own sections.
+
 ## Trailers
 
 A trailer is a `Key: value` footer line, set off from the body by a blank line.

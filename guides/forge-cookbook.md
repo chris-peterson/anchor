@@ -84,13 +84,28 @@ config that points at the consumer), record the ordering on the forge — not on
 in prose — so the two can't merge out of order.
 
 **GitLab — a real, enforced dependency** (Premium/Ultimate; the `/blocks`
-sub-resource, GitLab ≥ 17.5). Mark the dependent MR blocked by its predecessor:
+sub-resource, GitLab ≥ 17.5). `/anchor:prepare-review` sets it, once per
+predecessor, through one script call, the same invocation the skill shows:
 
 ```bash
-glab api -X POST "projects/:fullpath/merge_requests/<iid>/blocks" \
-  -F blocking_merge_request_iid=<predecessor-iid> \
-  -F blocking_project_id=<predecessor-project-id>   # omit when same project
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/cr-dependency.sh" --cr <iid> --on <predecessor> [--on <predecessor>] [--repo <path>]
 ```
+
+`--on` takes the predecessor's iid in this project, or its full reference
+(`<group>/<project>!<iid>`) or URL in another. Under it are two calls: read the
+predecessor's record for its **global** `id` (the `id` field, not the `iid`),
+then mark the dependent MR blocked by that id:
+
+```bash
+glab api "projects/<predecessor-project|:fullpath>/merge_requests/<predecessor-iid>"   # take .id
+glab api -X POST "projects/:fullpath/merge_requests/<iid>/blocks" \
+  -F blocking_merge_request_id=<predecessor-id>
+```
+
+The global id names the predecessor on its own, so a predecessor in another
+project needs no `blocking_project_id`. Don't send `blocking_merge_request_iid`:
+a self-managed GitLab 19.4 Premium instance answered that form with `404` while
+the `id` form set the same link with `201`.
 
 Related endpoints: `GET …/merge_requests/<iid>/blocks` (what this MR waits on),
 `GET …/merge_requests/<iid>/blockees` (what waits on it), `DELETE
@@ -105,8 +120,15 @@ read the status:
 |---|---|---|
 | `201` | dependency created | done |
 | `409` | already linked | treat as success |
-| `404` | instance predates the `/blocks` API (< 17.5) | fall back to the prose reference |
+| `404`, and `GET …/merge_requests/<iid>/blocks` also `404` | instance predates the `/blocks` API (< 17.5) | fall back to the prose reference |
+| `404`, where `GET …/blocks` answers | the API exists and refused the request | surface the error; don't call the order unenforceable |
 | `403` | not Premium/Ultimate, or no permission | fall back to the prose reference |
+
+The script reports each predecessor's row as `DEPENDENCY=<predecessor>
+<linked|already-linked|no-api|refused|error>` and announces `cr.updated` for
+the CR on a `201`. A subscriber that read the CR on its `cr.created` read it
+before the dependency existed, so a link set any other way leaves that
+subscriber's record without it.
 
 **GitHub — no native cross-PR dependency exists.** There's nothing to set; the
 ordering lives in the description as a prose reference, which the forge does *not*
@@ -189,6 +211,14 @@ leaves their commits in the default branch: a merge commit on either forge, or
 GitLab's fast-forward. A squash or a rebase merge lands new commits, and
 GitLab's semi-linear method and a GitHub base requiring up-to-date PRs refuse
 the next CR until it is rebased. `scripts/merge-stack.sh` decides which applies.
+
+A branch that carried a squash-merged CR's commits and went on past them is
+behind a base that already holds most of it, and git can't match the commits to
+the squash by patch, so a plain rebase replays each one into a conflict with its
+own squashed copy. That is git's behavior on both forges, and `/anchor:rebase`
+handles it the same way on each: `scripts/rebase.sh --check` reports the commit
+the base covers through (`LANDED_THROUGH`), and `--from <commit>` replays only
+the commits after it.
 
 ## Defaults `anchor` applies
 
@@ -1105,7 +1135,8 @@ glab api "projects/:fullpath/pipelines/<pipeline-id>/jobs?per_page=100" \
 job that the rest of the pipeline waits on, say) rather than the whole pipeline,
 filter the same jobs list by name. Don't hand-write the `until … sleep` loop —
 `pipeline-status.sh --job <name> [--watch]` wraps exactly this, resolving the
-pipeline for the commit (or `--pipeline <id>` to pin it). The underlying calls:
+pipeline for the commit (or reading the one `--pipeline <id>` pins). The
+underlying calls:
 
 ```bash
 # GitHub — jobs in a run, filtered by name (latest attempt if retried).
@@ -1115,6 +1146,24 @@ gh run view <run-id> --json jobs \
 # GitLab — jobs in a pipeline, filtered by name.
 glab api "projects/:fullpath/pipelines/<pipeline-id>/jobs?per_page=100" \
   | jq -c '[ .[] | select(.name == "<job>") ] | sort_by(.id) | last'
+```
+
+**One pipeline by id.** When the id is already known (a pasted URL, another
+repo's pipeline), read it directly rather than resolving one from a commit —
+`pipeline-status.sh --pipeline <id>` does this in every mode, so a stale or
+unrelated checkout's HEAD never answers for it. The two ids are not the same
+thing: GitHub's is one **workflow run**, so the verdict is that run alone, not
+the commit's fold over its workflows; GitLab's is the commit's pipeline. Each
+read carries the pipeline's own commit and ref, which need not be in the local
+checkout. An unknown id is an HTTP 404 on both, a failed call rather than an
+empty answer.
+
+```bash
+# GitHub — one run: status/conclusion, html_url, head_sha, head_branch, name.
+gh api "repos/{owner}/{repo}/actions/runs/<run-id>"
+
+# GitLab — one pipeline: status, web_url, sha, ref.
+glab api "projects/:fullpath/pipelines/<pipeline-id>"
 ```
 
 `glab ci status` / `glab ci get` and `gh run watch` exist for interactive use,

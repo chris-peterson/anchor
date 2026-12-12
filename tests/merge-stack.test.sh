@@ -438,6 +438,20 @@ git -C "$repo" show-ref --verify --quiet refs/heads/c && fail "local branches de
 ok "github: an atomic land merges the stack once, announces each PR, and cleans up"
 
 setup github.com
+reset_fx; touch "$fx/has-gh-stack"; show github; all_green squash 1
+rm -rf "$work/main-wt"
+git -C "$repo" worktree add --quiet "$work/main-wt" main
+land --path atomic --crs "1:$sha1,2:$sha2,3:$sha3" --method squash --squash 1 --stack-number 7
+[[ "$status" == 0 ]] || fail "atomic land exited $status: $out"
+expect CLEANUP ok "cleanup beside a worktree holding main"
+[[ "$(cd "$(val TARGET_HELD_BY)" && pwd -P)" == "$(cd "$work/main-wt" && pwd -P)" ]] \
+  || fail "TARGET_HELD_BY should name the worktree holding main"$'\n'"$out"
+[[ "$(git -C "$repo" rev-parse --abbrev-ref HEAD)" == HEAD ]] || fail "checkout should be detached"
+git -C "$repo" show-ref --verify --quiet refs/heads/c && fail "local branches deleted"
+git -C "$repo" worktree remove --force "$work/main-wt"
+ok "github: an atomic land in a linked worktree detaches when another worktree holds main"
+
+setup github.com
 reset_fx; touch "$fx/has-gh-stack"; all_green squash 1
 land --path atomic --crs "1:$sha1,2:0000000000000000000000000000000000000000,3:$sha3" --method squash --squash 1 --stack-number 7
 [[ "$status" == 1 ]] || fail "a moved head exits 1, got $status"$'\n'"$out"

@@ -332,6 +332,10 @@ deletes the merged local branch.
   flipped since Step 1 (a new commit, a fresh thread, a protection rule). Report
   `MERGE_ERROR` and run `merge-gates.sh` again to show which one; don't force past
   it.
+- **`TARGET_HELD_BY=<path>`** — another worktree has the target branch checked
+  out, so this checkout went onto `origin/<TARGET_BRANCH>`, detached, and that
+  worktree's branch wasn't moved. Name the path in the result line: pulling there
+  is its owner's step.
 - **`CLEANUP=incomplete`** — the merge landed but the local tidy-up stopped;
   `CLEANUP_DETAIL` says where. Surface it in the result line. Don't force a branch
   delete `git branch -d` refused: it means the local branch holds commits the
@@ -361,7 +365,8 @@ pipeline report lands when the watch settles.
 ## Step 5: Report
 
 One line: `Merged <CR_REF> into <TARGET_BRANCH> (<method>) — <MERGE_SHA short>`,
-with `CR_URL`. Add `CLEANUP_DETAIL` only when `CLEANUP=incomplete`. Nothing more —
+with `CR_URL`. Add `CLEANUP_DETAIL` only when `CLEANUP=incomplete`, and the
+`TARGET_HELD_BY` path when it's set. Nothing more —
 the merge is the outcome, not a status report.
 
 Where the repo has something to publish, close with `/anchor:release` as the next

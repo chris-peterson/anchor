@@ -123,6 +123,15 @@ commit — a tag works there too, and resolution is by commit either way. In wat
 mode, poll cadence and the watch ceiling default to 15s / 30min and can be tuned
 with `--interval <s>` / `--timeout <s>`.
 
+**A pipeline you already have the id of** — a URL the user pasted, or another
+repo's pipeline — pass `--pipeline <id>` (the number from the URL; on GitHub, the
+run id). It works in every mode, probe and watch included, and reads that
+pipeline directly: `PIPELINE_ID` and `PIPELINE_URL` are the one named, and
+`PIPELINE_SHA` / `PIPELINE_BRANCH` are its own commit and ref, whatever the
+checkout's HEAD is. It can't be combined with `--sha`, `--branch`, `--workflow`,
+or `--single-run` (exit 64): those choose which pipeline to resolve, and the id
+already chose. An id the forge doesn't know comes back `unreachable`.
+
 **A GitHub commit has one run per workflow, not one pipeline.** The helper folds
 them into a single verdict — each workflow's latest attempt, then the
 least-settled and worst-off run speaks for the commit, so it reports in-flight
@@ -145,8 +154,8 @@ pass?"*), add `--job <name>`. It resolves the same pipeline, then reports or
 watches just that job — so a one-off `glab api .../jobs | filter-by-name | poll`
 loop becomes the same launch-and-read. `--watch` polls the job until it settles;
 the match is the exact job name (retried jobs resolve to the latest attempt).
-When you already have a pipeline id (e.g. from a URL the user pasted), pass
-`--pipeline <id>` to skip commit→pipeline resolution:
+With a pipeline id in hand, add `--pipeline <id>` to track the job in that
+pipeline:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/pipeline-status.sh" --job cand-usw2-plan --probe --skill pipeline   # foreground

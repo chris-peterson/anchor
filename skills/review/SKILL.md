@@ -788,15 +788,19 @@ as local and stop. Otherwise lay out the batch with one **Review comment** item
 per comment and the **Overall comment** item, in the shapes
 `${CLAUDE_PLUGIN_ROOT}/templates/batch-items.md` gives, and open it as the
 guide describes (`--skill review`, title `Comments on <CR_REF>: <CR_TITLE>`).
-The manifest says these are the comments that will post on the CR, each a file
-holding its exact text, and that `comments/overall.md` is where the user writes
-an overall comment if they want one; nothing posts there otherwise.
+The manifest says these are the comments that will post on the CR, one file
+each: its `posts-on` line says where it posts, and the text below `---` is what
+posts, as-is unless edits are requested during this pass. No note posts: every
+note in the batch is context for the user (REVIEW-42). `comments/overall.md` is where the user writes an overall
+comment if they want one; nothing posts there otherwise.
 
 Read the answer back as the guide says, answering its `questions` first
 ("Answer the user's questions", below), then:
 
 - `keep` and `edited` comments go into the findings file with the item's `body`
-  as their `body`; `drop` takes one out. `change` redrafts it into another
+  as their `body`; `drop` takes one out. An `edited` comment whose `posts-on`
+  field changed is a `change` instead: redraft it at the site the user named
+  for the next batch, since a suggestion block replaces the lines it sits on. `change` redrafts it into another
   batch, with the kept ones held until that batch is approved too: approval of
   one batch is not approval of the next.
 - The overall item's `body`, with the placeholder line out, is `summary`; left

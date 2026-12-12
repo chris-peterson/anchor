@@ -48,7 +48,9 @@ access token to create at all.
 settings, not `anchor`. Read-only is a real place to start, and the skills still
 work: `commit` reviews the diff with you and drafts the message, then stops at
 the prompt for the commit itself. That prompt needs `"defaultMode": "default"`,
-since a session with no mode set starts in auto. Widen it when you want to.
+since a session with no mode set starts in auto, unless your organization's
+server-managed settings set a `defaultMode` (Claude Code 2.1.326 and later).
+Widen it when you want to.
 
 [**Getting started →**](/getting-started) has the token scopes, everything
 `anchor` can reach with one, and how to pace both dials to your own comfort.

@@ -147,6 +147,8 @@ Write the message following the format in `${CLAUDE_PLUGIN_ROOT}/templates/commi
 
 Keep the body free of loaded framing — temporal blame, size-minimizers, self-congratulatory adverbs, defensive softeners. The tone discipline lives in `${CLAUDE_PLUGIN_ROOT}/guides/loaded-framing.md` (shared with `prepare-review` and `issue`); consult it while drafting.
 
+**Mark which tree each body sentence describes.** The body spans the tree before the commit and the tree after it: past tense for the before-state, present for what the commit does and for what holds on both sides, so a change that replaces a value puts the old value in the past and the new one in the present. Before the message goes to Step 5, read each sentence against the tree after the commit; one that's false there describes the old state and needs the past tense or a *Before this change* marker. The rule and a worked pair are the template's *Tense in the body*.
+
 ### Honor `anchor.*` config
 
 `ANCHOR_CONFIG` from Step 1's block holds the `anchor.*` keys as JSON (`{}` when none); the names come back lowercased (`anchor.worktrackerbaseuri`) — match case-insensitively. Apply the keys relevant to a commit; absent keys keep `anchor`'s defaults — never invent a value:
@@ -221,11 +223,11 @@ If recommending squash:
 1) **Squash into "[PRIOR_SUBJECT]"** _(* recommended)_
 2) **New commit**
 
-Record the choice (new commit vs squash) and proceed to Step 5; the review runs before either is executed. **On squash, rewrite the message file now** as one message covering both the prior commit and the staged changes, so the text Step 5 shows is the text Step 6 commits.
+Record the choice (new commit vs squash) and proceed to Step 5; the review runs before either is executed. **On squash, rewrite the message file now** as one message covering both the prior commit and the staged changes, so the text Step 5 shows is the text Step 6 commits. Its before-state is the tree before the prior commit, and its after-state the tree with both changes; the tree in between never reaches the branch, so the message doesn't describe it (the template's *Tense in the body*).
 
 ## Step 5: Review the pending changeset
 
-Before committing, open the pending changeset — the exact changes Step 6 will commit, against `HEAD` — in a visual review, **with the drafted message shown alongside it**. Launch the **dispatcher** in `--local` mode with `--message-file` (the message file from Step 3). It stages the paths you name so a new file is in the diff at all, diffs those paths (and the old name of any rename among them) against `HEAD`, and nothing else in the tree (the index instead, when you name a `--staged-path`, since the tree still holds the hunks the commit leaves out), seeds the drafted message (subject as the headline, body as prose) plus a repo/branch/summary header, runs the mode the subject calls for — a git range names a base to compare against, so that is `diff`, which opens in revdiff (`anchor.diff.tool` is ignored in 2.0; see the configuring guide's Defaults table), and — once it closes — prints the normalized result on its own stdout. So you review the message and the diff *together*, with no separate chat gate.
+Before committing, open the pending changeset — the exact changes Step 6 will commit, against `HEAD` — in a visual review, **with the drafted message shown alongside it**. Launch the **dispatcher** in `--local` mode with `--message-file` (the message file from Step 3). It stages the paths you name so a new file is in the diff at all, diffs those paths (and the old name of any rename among them) against `HEAD`, and nothing else in the tree (the index instead, when you name a `--staged-path`, since the tree still holds the hunks the commit leaves out), seeds the drafted message (subject as the headline, body as prose) plus a repo/branch/summary header, runs `diff` mode, which opens in revdiff (`anchor.diff.tool` is ignored in 2.0; see the configuring guide's Defaults table), and — once it closes — prints the normalized result on its own stdout. So you review the message and the diff *together*, with no separate chat gate.
 
 Run it as the review loop in `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` describes — probe, background launch, manifest, chat feedback while it's open, reading the verdict. What's particular to a commit:
 

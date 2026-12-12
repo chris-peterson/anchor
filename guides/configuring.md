@@ -161,9 +161,12 @@ have passed every note. Older versions ignore that setting.
 that you keep, edit, or delete in place: first on the drafted fixes alone, then
 on the whole change with the ones you kept in it.
 
-Which mode a review runs in follows what it is reviewing
-([A mode per subject](#a-mode-per-subject)), so the editor is the one review
-tool you set. How each tool renders is its own knob, not an `anchor.*` key: see
+Every review opens in revdiff, a first draft included
+([Every review is a diff](#a-mode-per-subject)), and `e` hands one file
+to your editor, so the editor is the one review tool you set: with
+[`anchor.edit.tool`](#key-edit-tool) (`git config anchor.edit.tool hx`), or
+leave it unset and anchor uses git's own editor (`core.editor`, then `VISUAL`,
+then `EDITOR`). How each tool renders is its own knob, not an `anchor.*` key: see
 [Review config](#review-config) (per mode:
 [`diff`](#review-config-diff), [`edit`](#review-config-edit)).
 
@@ -642,33 +645,43 @@ review is graded on it; if you didn't, the review reports `pane-closed` and
 nothing it gated happens. Your draft survives either way; re-run to review it
 again.
 
-### A mode per subject :id=a-mode-per-subject
+### Every review is a diff :id=a-mode-per-subject
 
 A review resolves on two axes, and only one of them is yours to set:
 
-- **mode** — the shape: `edit` or `diff`. **Not configurable.** Which shape fits
-  is a property of what's being reviewed, so the subject answers it and there's
-  no key to get it wrong with.
+- **mode** — the shape: `edit` or `diff`. **Not configurable**, and always
+  `diff`.
 - **tool** — the tool that runs the shape. [`anchor.edit.tool`](#key-edit-tool)
   names the editor, and every `diff` review opens in revdiff
   ([`anchor.diff.tool`](#key-diff-tool) is ignored in 2.0).
 
-The mode turns on one question: **has this review got a diff to show?**
+A first draft with no prior version (a new issue body, a description on a CR
+that has none, release notes with an empty baseline) opens in revdiff too, shown
+against nothing, so every line reads as added. Read it, leave a note where it
+should change, and the agent makes the edit. That review has the same notes,
+Review box, and replies as a changeset.
 
-| Subject | Mode | Why |
-|---|---|---|
-| One file with no prior version — a first issue body, a description on a CR that has none, release notes with an empty baseline | `edit` | There is nothing to diff. A viewer marks every line as added and asks you to comment your way to a rewrite of a document an editor could have handed you. |
-| Anything else — a changeset, or a draft revised against the version before it | `diff` | Real hunks, and per-hunk annotation is what a viewer is for. A git range names a base by construction, so it always lands here. |
+**Typing a change yourself is one key, per file.** Press `e` on a file in
+revdiff and it opens in your editor, the one an `edit` review would open
+(`anchor.edit.tool`, else `core.editor` and git's chain). Save and quit, and
+revdiff shows the file as you left it. In a drafted document's review your edit
+becomes the draft, and the Review box names the key and the editor:
 
-The subject decides, not the skill that asked. `/anchor:issue` opens an editor
-when it files a new body and a viewer when it updates one; the second pass of a
-`/anchor:prepare-review` description lands in the viewer, which is where "what
-did the feedback change" is legible.
+```text
+│ `a`   note this line                              │
+│ `A`   note this file                              │
+│ `e`   edit this file in hx                        │
+```
 
-What you name is the editor an `edit` review opens:
+`edit` mode still exists for two cases: a skill that asks for it, and a first
+draft when revdiff can't open (not installed, or too old) but an editor can.
+A changeset or a revision has nothing an editor can show in its place, so
+without revdiff those stop and name the install.
+
+What you name is the editor revdiff's `e` opens, and an `edit` review too:
 
 ```bash
-git config anchor.edit.tool hx        # the editor an edit review opens
+git config anchor.edit.tool hx        # the editor `e` and an edit review open
 ```
 
 It is global to the repo: the editor that suits a draft suits it wherever a

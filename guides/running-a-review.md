@@ -16,8 +16,9 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill <skill> --probe <the
 
 Give the probe the **same `--skill` and the same subject** the launch will get
 (`--files <left> <right>`, a git range, `--local`), and its `--title` and
-`--detail` too. The mode follows the subject, so a bare probe answers for a
-review nobody is about to open and names a tool this one never will. Pass what
+`--detail` too. Whether a review can open, and what stands in where it
+can't, turns on the subject, so a bare probe answers for a review nobody is
+about to open and names a tool this one never will. Pass what
 it returned to the launch as `--mode <REVIEW_MODE>`, so the review opens in the
 tool the probe found.
 
@@ -33,7 +34,7 @@ the turn ends with nothing left running.
 | `REVIEW_UNUSABLE` present | revdiff is missing or older than 1.14, and every `diff` review needs it. Stop: relay the line as it is (it names the install or the upgrade), say nothing was published, and don't launch or take the fallback ladder |
 | `REVIEW_AVAILABLE=0` with no `REVIEW_UNUSABLE` | There is nowhere to open the review: no host for a pane, or no editor for an `edit` review. Skip the launch and take the fallback ladder |
 | `REVIEW_MODE=edit` | Name where the editor will appear. A GUI editor opens a window behind the terminal, and a review waiting in another window looks the same as one that never opened |
-| `REVIEW_MODE_CONFIGURED` present | The run is opening a different shape than the subject picked, because that one has nowhere to open. Name it |
+| `REVIEW_MODE_CONFIGURED` present | The run is opening the editor in place of revdiff, which can't open here, for a first draft. Name it |
 | `REVIEW_TOOL_SOURCE=default` | anchor picked the editor, not the user. Add the configuration hint from `execute-quietly.md` under "when anchor picked the tool"; `REVIEW_TOOL` names the editor about to open. `required` is a `diff` review's revdiff, which no key chooses, so it gets no hint |
 | `REVIEW_EDIT_AVAILABLE=0\|1` | Whether the fallback ladder may offer the editor rung. Carry it forward |
 | `REVIEW_PRELOADS=0` | The tool can't show preloaded notes. A review given `--notes` opens without them, so put them in the manifest, one line each with its `file:line` |

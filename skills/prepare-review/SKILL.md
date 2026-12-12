@@ -142,12 +142,11 @@ When the target is just the session cwd (no non-cwd repo in play), skip all of t
 - **`NEEDS_BRANCH=1`, `NEEDS_COMMIT=0`** — on the default branch with commits that exist only on the local default branch (committed to `main` by habit, never pushed). Move them onto their own branch first, then chain into `/anchor:commit` to push it. Slug the latest subject (`git log -1 --format=%s`, the convention `/anchor:commit` uses), confirm the name with the user, then:
 
   ```bash
-  git branch <slug>                    # point the new branch at the current commits
-  git reset --hard origin/<default>    # rewind the local default branch to the remote
-  git switch <slug>                    # continue on the feature branch
+  git switch -c <slug>                       # a new branch at the current commits, now checked out
+  git branch -f <default> origin/<default>   # point the local default branch back at the remote
   ```
 
-  This is safe because the local default branch was only *ahead* of `origin/<default>` — the reset drops those commits from the default branch, but they're preserved on `<slug>`. Now on a feature branch with unpushed commits, chain into `/anchor:commit` to push, then re-gather.
+  Neither command discards anything. `git switch -c` starts `<slug>` at HEAD and leaves the working tree as it is, and `git branch -f` moves a branch that is no longer checked out, so it never touches the tree. Don't reach for `git reset --hard` here: it is a discarding command, and auto mode can block it until it has checked the tree itself, stranding the step with `<slug>` created and the default branch still ahead. Afterwards the commits the default branch held beyond `origin/<default>` live only on `<slug>`, and the local `<default>` matches origin. If `git switch -c` refuses because `<slug>` already exists, nothing has moved yet: ask for another name. Now on a feature branch with unpushed commits, chain into `/anchor:commit` to push, then re-gather.
 
 After the branch/commit/push lands, **re-run the gather script** so it resolves the now-creatable CR:
 
@@ -262,7 +261,7 @@ If the only open item is the WHY, ask:
 
 **`TEMPLATE_SOURCE=ambiguous` — ask, don't pick.** The level holds several templates and none is a `default.md`, so `TEMPLATE_CANDIDATES` carries them as `[{name, path}]` and `TEMPLATE_PATH` is empty. Shipping more than one template is the team's deliberate choice, so put the names to the author with `AskUserQuestion` and compose into the one they choose. Never pick for them, and never fall back to `anchor`'s default narrative — the templates exist.
 
-When a template is resolved, it's the team's required scaffolding — **compose into it, don't replace it.** Fill the sections it defines; preserve the reviewer-facing structure (headings, approval checklists) verbatim while stripping author-facing scaffolding (a section's placeholder / helper text, dev-time reminder links); answer any justification checkbox with fact, not meta-commentary; and supply `anchor`'s prose where it leaves prose to the author. **Settle every checkbox from evidence, never from the state you found it in**: a tick in the template or in the CR's current description is the claim under test, so on an update re-derive every box rather than keeping it. The template's checkbox rule says which items to tick, leave, or drop. On a structure conflict the team template wins. The composition rules are documented in the "Honoring a project's forge template" section of `${CLAUDE_PLUGIN_ROOT}/templates/cr-description.md`.
+When a template is resolved, it's the team's required scaffolding — **compose into it, don't replace it.** Fill the sections it defines; preserve the reviewer-facing structure (headings, approval checklists) verbatim while stripping author-facing scaffolding (a section's placeholder / helper text, dev-time reminder links); answer any justification checkbox with fact, not meta-commentary; and supply `anchor`'s prose where it leaves prose to the author. **Settle every checkbox from evidence, never from the state you found it in**: a tick in the template or in the CR's current description is the claim under test, so on an update re-derive every box rather than keeping it. The template's checkbox rule says which items to tick, leave, or drop. **Carry Context's framing with its content**: the section that receives the *why* marks the before-state (*Before this change, …*, or the past tense), and sections describing the result describe the tree after the change. On a structure conflict the team template wins. The composition rules are documented in the "Honoring a project's forge template" section of `${CLAUDE_PLUGIN_ROOT}/templates/cr-description.md`.
 
 ### Honor `anchor.*` config
 
@@ -299,6 +298,8 @@ Draft the description following the section template in `${CLAUDE_PLUGIN_ROOT}/t
 
 **Use these heading names verbatim** — Context / Review guide / Approach & trade-offs / Testing / Validation are canonical, not paraphrasable; reviewers scan for them. Omit a section that doesn't apply; never rename one. (The template spells out why.)
 
+**Mark which tree each sentence describes.** The description spans the target branch before and after the merge, and the tense says which: past, or a *Before this change* marker, for the tree the CR changes; present for what the CR does and for what holds on both sides. Read each sentence against the tree after the merge before the draft goes to review; one that's false there describes the before-state and has to say so. The rule, its test, and a worked pair are *Tense in the body* in `${CLAUDE_PLUGIN_ROOT}/templates/commit-message.md`; the CR template's Context section applies it to descriptions.
+
 **Ordering dependency (when Step 2 captured one).** Near the top of Context, add a bare, autolinking reference — `Depends on !<iid>` (GitLab) / `Depends on #<num>` (GitHub) — and nothing more. "Depends on" already says which merges first, and whether the forge enforces that order is a fact about the tooling, not about the change, so the description doesn't narrate it on either forge. A predecessor in another project needs its full reference, `<group>/<project>!<iid>` (or `<owner>/<repo>#<num>`), or its URL: a bare `!<iid>` links to that number in *this* project.
 
 **Deep-link construction (Review guide).** Always deep-link to the actual line, not just the file — reviewers should be one click away from the change. **Write a placeholder, not a URL:** `` [`<path>`](anchor:<path>#<token>) ``, where the token is a distinctive literal substring of the line you're pointing at (an identifier, a flag, a heading's text). Use the angle-bracket form — `` [`<path>`](<anchor:<path>#<token>>) `` — when the token carries spaces, parentheses, or a generic's `<` and `>` (`Task<int> Run`), and drop the `#<token>` for a file-level link. Step 4 resolves each token to its line and writes the forge URL in.
@@ -323,7 +324,7 @@ Conversational and informal. Reviewers are colleagues, not stakeholders — writ
 
 Categories of cruft. If something fits one of these, it doesn't belong in the description.
 
-- **Drift artifacts** — recency-polish bullets (run the anti-recency check above; cut anything dispositioned "Footnote" or "Cut"); implementation-history phrasing that frames the change by what it *replaces* (`now-deprecated`, `previously`, `formerly`, `the old`, `we used to`, `used to be`); past-or-future speculation ("this was originally X", "will eventually become Y", "could one day be extended to Z"); invented incidents, audiences, or current state — generalizing one named artifact into a category, or inventing technical mechanics to justify a claim, both count. Every factual claim about prior workflow or current state needs a citable source — something the user said, the diff shows, or a doc establishes. A claim carried over from an existing description or a prior draft is *not* pre-sourced — re-verify it against the diff before repeating it; a plausible-sounding inherited claim is often the one the diff contradicts. (Exception: a deprecation CR whose entire purpose is announcing the deprecation — there, naming the deprecated thing is the point.)
+- **Drift artifacts** — recency-polish bullets (run the anti-recency check above; cut anything dispositioned "Footnote" or "Cut"); implementation-history phrasing that frames the change by what it *replaces* (`now-deprecated`, `previously`, `formerly`, `the old`, `we used to`, `used to be`); past-or-future speculation ("this was originally X", "will eventually become Y", "could one day be extended to Z"); invented incidents, audiences, or current state — generalizing one named artifact into a category, or inventing technical mechanics to justify a claim, both count. Every factual claim about prior workflow or current state needs a citable source — something the user said, the diff shows, or a doc establishes. A claim carried over from an existing description or a prior draft is *not* pre-sourced — re-verify it against the diff before repeating it; a plausible-sounding inherited claim is often the one the diff contradicts. (Exception: a deprecation CR whose entire purpose is announcing the deprecation — there, naming the deprecated thing is the point.) Marking the before-state the change acts on is not drift: *Before this change, the image built git 2.39.5* states the defect the change fixes, in the tense that says which tree has it. The ban is on framing the change by what it replaces, and an unmarked present tense is the wrong way around it.
 - **Loaded framing** — temporal blame, size-minimizers, self-congratulatory adverbs, defensive softeners; the full discipline with examples lives in `${CLAUDE_PLUGIN_ROOT}/guides/loaded-framing.md`. The factual claim almost always survives the trim.
 - **Things the diff already shows** — flat lists of files changed without criticality ordering; re-stated commit messages; implementation details obvious from reading the code; dead-end approaches you tried and abandoned; anything a reviewer could derive from one click on a deep link; Review-guide bullets that narrate a change in prose instead of pointing at it (the point-of-generation rule lives in the Review guide section of `${CLAUDE_PLUGIN_ROOT}/templates/cr-description.md`).
   - **The "stop before a code block" trigger.** When you're about to put a multi-line *code block* in the description, stop and ask: does this duplicate what the diff already shows? It almost always does — and it drifts from the diff the moment the code changes. Drop the block; use inline single-token backticks (`` `SomeType` ``, `` `--some-flag` ``) plus a deep link to the lines. Name the params, flags, and internal types the diff already carries in inline backticks, not in prose that re-describes them. (The exceptions stay as documented under Formatting: sample *output*, a created-file tree, a `terraform plan` — content the diff does **not** carry.)
@@ -374,8 +375,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill prepare-review --pro
   --detail branch=<BRANCH> --detail CR=<CR_URL>
 ```
 
-- `REVIEW_MODE=edit` — what an empty `CURRENT_DESC_PATH` gets: no CR holds a description yet, so there is nothing to diff and the draft is all new. It opens in the user's editor and whatever they save *is* the description.
-- `REVIEW_MODE=diff` — the CR already has a description, so the two sides make real hunks; or no editor was reachable and revdiff stood in. It opens in revdiff, the user comments, and you fold the comments in.
+- `REVIEW_MODE=diff` — the default, an empty `CURRENT_DESC_PATH` included. It opens in revdiff, the user comments, and you fold the comments in. A first description shows against nothing, every line added. A file the user edited with `e` comes back in `editedFields` and is already written over the draft.
+- `REVIEW_MODE=edit` — a first description (empty `CURRENT_DESC_PATH`) where revdiff can't open but an editor can (`REVIEW_MODE_CONFIGURED=diff`). It opens in the user's editor and whatever they save *is* the description.
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill prepare-review --mode <REVIEW_MODE> --files \
@@ -429,18 +430,19 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-review.sh" --open --onto <BASE_BRANC
 
 It emits `CR_URL`, `CR_IID`, `CR_DRAFT`, `CR_CREATED=1`, `BASE_BRANCH`, and `DELETE_BRANCH_ON_MERGE` — act on that last one per "Branch deletion on merge". A `CR_CREATE_ERROR=` line is an auth or forge failure: surface it and stop, with the approved draft still in hand. On `CR_PREEXISTING=1` there is nothing to open; carry that CR's URL forward.
 
-**Then, on GitLab with a predecessor, set the ordering link.** The invocation and the degrade ladder are in the cookbook's "Linking an ordering dependency between CRs":
+**Then, on GitLab with a predecessor, set the ordering link.** The script sets it, reads the status, and announces the link; the call it makes and the ladder are in the cookbook's "Linking an ordering dependency between CRs":
 
 ```bash
-glab api -X POST "projects/:fullpath/merge_requests/<CR_IID>/blocks" -F blocking_merge_request_iid=<predecessor-iid> [-F blocking_project_id=<id>]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/cr-dependency.sh" --cr <CR_IID> --on <predecessor> [--on <predecessor>] [--repo <path>]
 ```
 
-Add `blocking_project_id` when the predecessor is in another project. **Detect by attempt, don't pre-probe:** `201` linked · `409` already linked (fine) · `404` the instance predates the API (< 17.5) · `403` not Premium/Ultimate or no permission.
+`--on` takes the predecessor's iid in this project, or its full reference (`<group>/<project>!<iid>`) or URL in another; one `--on` per predecessor, so a CR blocked by two gets both links. The script reads each predecessor's global `id` and sends it as `blocking_merge_request_id`, which reaches another project without a project id. Don't make the `glab api` calls yourself: the script is what announces the link, and a link set without it is one a subscriber never hears about. It prints one `DEPENDENCY=<predecessor> <result>` line per predecessor:
 
-- **`201` / `409`:** GitLab now blocks the merge until the predecessor merges.
-- **`404` / `403`:** the `Depends on` line is the only ordering signal. Tell the user, not the description, that the order isn't enforced, and that they can set it in the UI if the instance supports it.
+- **`linked` / `already-linked`:** GitLab now blocks the merge until the predecessor merges.
+- **`no-api` / `refused`:** the instance has no dependency API (< 17.5: the link and the listing of what the CR waits on both 404), or isn't Premium/Ultimate or won't let this user set it. The `Depends on` line is the only ordering signal. Tell the user, not the description, that the order isn't enforced, and that they can set it in the UI if the instance supports it.
+- **`error`**, with a `DEPENDENCY_ERROR=` line and exit 70: a forge failure outside that ladder, a predecessor that can't be read, or a `404` from an instance whose dependency API answers, which is a request it refused rather than a missing API. Surface the `DEPENDENCY_ERROR` line as it reads; don't tell the user the instance can't enforce the order, since it can.
 
-Either way the description stands as approved.
+On `linked` the script announces `cr.updated` for the CR, on a CR this run just opened as well: a subscriber read that CR on its `cr.created`, before the dependency existed. Don't announce it again. Either way the description stands as approved, and the CR is open whatever the link does.
 
 **Then, on GitHub with a predecessor, link the stack.** A PR that targets the PR below it is ordered for git but isn't one of GitHub's stacks: the stack view and the stack number on each PR appear only once the PRs are linked. The branch being stacked (`STACK_CR_IID`, from `/anchor:stack`'s new branch, an `--onto`, or the Base question) is the author's stack intention, so link it now rather than leaving a step for the web UI. Only on a CR this run opened (`CR_CREATED=1`); a pre-existing one was linked or not by whoever opened it, and `/anchor:stack` reports which:
 
@@ -534,9 +536,9 @@ On GitLab it is set in "Open the CR and write it", once the CR exists. On GitHub
 
 The last step of the phase, once every mutation above has landed. Siblings in the suite react to what anchor says it did; nothing here reads the output, and a machine where nobody is listening pays nothing for it.
 
-**Exactly one announcement per run**, chosen by `CR_CREATED` from the `--open` block where this run opened the CR, and `0` where the CR existed before this run (Step 1's recon always reports `0`):
+**Exactly one announcement for the phase**, chosen by `CR_CREATED` from the `--open` block where this run opened the CR, and `0` where the CR existed before this run (Step 1's recon always reports `0`). The ordering dependency is the exception: `cr-dependency.sh` announced its own `cr.updated` when it linked one, and that announcement stands beside this one rather than replacing it.
 
-- **`CR_CREATED=1`** — announce nothing. `prepare-review.sh` already announced `cr.created` when it opened the CR, and setting up a CR this run just opened is not an update to it.
+- **`CR_CREATED=1`** — announce nothing. `prepare-review.sh` already announced `cr.created` when it opened the CR, and writing the description, labels, and milestone of a CR this run just opened is not an update to it.
 - **`CR_CREATED=0`** — the CR existed before this run and this run changed it:
 
 ```bash

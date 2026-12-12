@@ -172,26 +172,22 @@ editor_buffer_ext() {
 }
 
 # The buffer's file name, which is what an editor's status line shows, so it
-# says which object is under review: its reference where the caller passed one
-# (`--name`), else the repo, branch, and artifact. Two sessions can
-# review the same artifact at once; each buffer gets a directory of its own, so
-# the names never meet on disk.
+# says which object is under review, by the name revdiff gives the same draft
+# (`anchor_draft_name`). A commit message's buffer is `COMMIT_EDITMSG`, in a
+# directory named for the repo and branch. Two sessions can review the same
+# artifact at once; each buffer gets a directory of its own, so the names never
+# meet on disk.
 editor_buffer_name() {
-  local name="$1" repo branch where=""
-  if [[ -n "${files_name:-}" ]]; then
-    printf '%s.%s' "$files_name" "$(editor_buffer_ext "$1")"
-    return
-  fi
-  if git rev-parse --show-toplevel >/dev/null 2>&1; then
-    repo=$(anchor_repo_name)
-    branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
-    where="${repo}@${branch//\//-}"
-  fi
+  local name="$1" where=""
   if [[ "$1" == commit-message ]]; then
+    if git rev-parse --show-toplevel >/dev/null 2>&1; then
+      where="$(anchor_repo_name)@$(git rev-parse --abbrev-ref HEAD 2>/dev/null | tr '/' '-')"
+    fi
     printf '%s/COMMIT_EDITMSG' "${where:-commit}"
     return
   fi
-  printf '%s%s.%s' "${where:+$where.}" "$name" "$(editor_buffer_ext "$1")"
+  where=$(anchor_draft_name "$(editor_buffer_ext "$1")" "$name")
+  printf '%s' "${where:-$name.$(editor_buffer_ext "$1")}"
 }
 
 # The editor's own name, without its path or arguments.

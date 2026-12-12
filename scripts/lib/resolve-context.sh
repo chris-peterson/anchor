@@ -100,3 +100,33 @@ anchor_fetch_commit() {
   git fetch --quiet origin 2>/dev/null || true
   git rev-parse --verify --quiet "$1^{commit}" >/dev/null 2>&1
 }
+
+# Bring the local default branch up to origin's, where that's a fast-forward.
+# Reads refs only, so fetch first. Prints one word, the DEFAULT_FF vocabulary
+# rebase.sh and stack.sh both report:
+#   fast-forwarded  it was behind, and now matches origin's
+#   up-to-date      it already did
+#   diverged        it holds commits origin lacks, and is left alone
+#   absent          this checkout, or origin, has no such branch
+#   refused         git refused the update: uncommitted changes the fast-forward
+#                   would overwrite, or the branch is checked out in another
+#                   worktree
+# anchor_ff_default <default-branch> <on-default 0|1>
+anchor_ff_default() {
+  local def=$1 on=$2 local_sha remote_sha
+  local_sha=$(git rev-parse --verify --quiet "refs/heads/$def^{commit}" || true)
+  remote_sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$def^{commit}" || true)
+  if [[ -z "$local_sha" || -z "$remote_sha" ]]; then
+    echo absent
+  elif [[ "$local_sha" == "$remote_sha" ]]; then
+    echo up-to-date
+  elif ! git merge-base --is-ancestor "$local_sha" "$remote_sha"; then
+    echo diverged
+  elif [[ "$on" -eq 1 ]]; then
+    if git merge --ff-only --quiet "origin/$def" >/dev/null 2>&1; then echo fast-forwarded; else echo refused; fi
+  elif git branch -f "$def" "origin/$def" >/dev/null 2>&1; then
+    echo fast-forwarded
+  else
+    echo refused
+  fi
+}

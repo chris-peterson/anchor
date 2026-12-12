@@ -10,7 +10,10 @@
 # Subcommands:
 #   show       read only. Every open CR, arranged as trees by target, with each
 #              one's state, rendered as lines the skill prints as they stand.
-#   new        cut a branch for the next CR at HEAD, on top of the current one.
+#   new        cut a branch for the next CR at HEAD, on top of the current one;
+#              or, from the default branch (HEAD on it, or --from-default), at
+#              origin's tip, after `fetch --prune` and a fast-forward of the
+#              local default branch, so the work doesn't start on a stale base.
 #   retarget   point the current branch's CR at another base. Rebasing onto that
 #              base is scripts/rebase.sh, which follows the CR's target.
 #   link       GitHub only: make the stack holding the current branch one of
@@ -50,6 +53,19 @@
 #   NEW_BRANCH, BASE_BRANCH, STACKED=<0|1>   (0: cut from the default branch)
 #   BASE_CR_REF, BASE_CR_URL   the base branch's open CR; empty when none
 #   BASE_PUSHED=<0|1>          origin holds the base branch
+#   STACKED=0 only:
+#   DEFAULT_FF=<fast-forwarded|up-to-date|diverged|absent|refused>
+#                              the local default branch against origin's, as
+#                              rebase.sh reports it. The cut is at origin's tip
+#                              except on diverged, where it is at the local
+#                              default branch and carries the commits origin
+#                              lacks.
+#   DEFAULT_BEHIND=<n>         commits origin's default branch held that the
+#                              local one lacked, once fetched: what the
+#                              fast-forward caught up, or on diverged, what the
+#                              cut is missing
+#   FETCH_ERROR=<message>      the fetch failed, so the cut is from what this
+#                              checkout last saw of origin
 #
 # retarget:
 #   CR_REF, CR_URL, PREVIOUS_TARGET, NEW_TARGET
@@ -73,7 +89,7 @@
 #
 # Usage:
 #   stack.sh show [--all] [--repo <path>]
-#   stack.sh new <branch> [--repo <path>]
+#   stack.sh new <branch> [--from-default] [--repo <path>]
 #   stack.sh retarget --onto <branch|#n|!n|n|cr-url> [--allow-others] [--repo <path>]
 #   stack.sh link [--allow-others] [--repo <path>]
 
@@ -87,7 +103,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/stack.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
 
 usage() {
-  echo "usage: stack.sh show [--all] [--repo <path>] | new <branch> [--repo <path>] | retarget --onto <base> [--allow-others] [--repo <path>] | link [--allow-others] [--repo <path>]" >&2
+  echo "usage: stack.sh show [--all] [--repo <path>] | new <branch> [--from-default] [--repo <path>] | retarget --onto <base> [--allow-others] [--repo <path>] | link [--allow-others] [--repo <path>]" >&2
   exit 64
 }
 
@@ -97,6 +113,7 @@ shift
 
 all=0
 allow_others=0
+from_default=0
 onto=""
 new_branch=""
 CTX_REPO=""
@@ -104,6 +121,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --all)          all=1; shift ;;
     --allow-others) allow_others=1; shift ;;
+    --from-default) from_default=1; shift ;;
     --onto)         onto="${2:-}"; [[ -n "$onto" ]] || usage; shift 2 ;;
     --repo)         CTX_REPO="${2:-}"; [[ -n "$CTX_REPO" ]] || usage; shift 2 ;;
     -*)             usage ;;
@@ -111,10 +129,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 case "$cmd" in
-  show)     [[ -z "$onto$new_branch" && $allow_others -eq 0 ]] || usage ;;
+  show)     [[ -z "$onto$new_branch" && $allow_others -eq 0 && $from_default -eq 0 ]] || usage ;;
   new)      [[ -n "$new_branch" && -z "$onto" && $all -eq 0 && $allow_others -eq 0 ]] || usage ;;
-  retarget) [[ -n "$onto" && $all -eq 0 ]] || usage ;;
-  link)     [[ -z "$onto$new_branch" && $all -eq 0 ]] || usage ;;
+  retarget) [[ -n "$onto" && $all -eq 0 && $from_default -eq 0 ]] || usage ;;
+  link)     [[ -z "$onto$new_branch" && $all -eq 0 && $from_default -eq 0 ]] || usage ;;
   *)        usage ;;
 esac
 
@@ -139,7 +157,11 @@ forge_fail() {
 forge=$(anchor_forge_of_origin)
 [[ "$forge" != none ]] || die "origin is neither GitHub nor GitLab"
 default_branch=$(anchor_default_branch) || die "origin has no default branch here; fetch it first"
-branch=$(git symbolic-ref --quiet --short HEAD) || die "HEAD is detached; check out a branch"
+# A cut from the default branch doesn't need one checked out.
+if ! branch=$(git symbolic-ref --quiet --short HEAD); then
+  [[ $from_default -eq 1 ]] || die "HEAD is detached; check out a branch"
+  branch=""
+fi
 
 mark() { [[ "$forge" == gitlab ]] && echo '!' || echo '#'; }
 
@@ -378,15 +400,41 @@ cmd_show() {
 # --- new --------------------------------------------------------------------------
 
 cmd_new() {
-  local base=$branch cr_ref="" cr_url="" pushed=0 stacked=1 json
+  local base=$branch cr_ref="" cr_url="" pushed=0 stacked=1 json start=HEAD
+  local ff="" behind=0 fetch_err=""
   git check-ref-format --branch "$new_branch" >/dev/null 2>&1 || die "'$new_branch' is not a valid branch name"
   git rev-parse --verify --quiet "refs/heads/$new_branch" >/dev/null && die "a branch named '$new_branch' exists here"
-  git fetch --quiet origin 2>/dev/null || true
-  git rev-parse --verify --quiet "refs/remotes/origin/$new_branch" >/dev/null && die "origin already has a branch named '$new_branch'"
+  [[ $from_default -eq 1 ]] && base=$default_branch
   [[ "$base" == "$default_branch" ]] && stacked=0
+
+  # From the default branch, what origin holds is the base: a branch cut from a
+  # local copy that's behind starts on a stale base, and the cost shows up at
+  # review time as a rebase. So fetch, pruning what origin deleted, then bring
+  # the local default branch up to origin's where that's a fast-forward.
+  if [[ $stacked -eq 0 ]]; then
+    fetch_err=$(GIT_TERMINAL_PROMPT=0 git fetch --quiet --prune origin 2>&1) && fetch_err=""
+  else
+    git fetch --quiet --prune origin 2>/dev/null || true
+  fi
+  git rev-parse --verify --quiet "refs/remotes/origin/$new_branch" >/dev/null && die "origin already has a branch named '$new_branch'"
   git rev-parse --verify --quiet "refs/remotes/origin/$base" >/dev/null && pushed=1
 
-  if [[ $stacked -eq 1 ]]; then
+  if [[ $stacked -eq 0 ]]; then
+    local on=0
+    [[ "$branch" == "$default_branch" ]] && on=1
+    if git rev-parse --verify --quiet "refs/heads/$default_branch" >/dev/null \
+        && git rev-parse --verify --quiet "refs/remotes/origin/$default_branch" >/dev/null; then
+      behind=$(git rev-list --count "$default_branch..origin/$default_branch")
+    fi
+    ff=$(anchor_ff_default "$default_branch" "$on")
+    case "$ff" in
+      diverged) start="$default_branch" ;;
+      absent)
+        start="origin/$default_branch"
+        git rev-parse --verify --quiet "refs/remotes/origin/$default_branch" >/dev/null || start="$default_branch" ;;
+      *) start="origin/$default_branch" ;;
+    esac
+  else
     case "$forge" in
       github)
         if json=$(gh pr view "$base" --json url,number,state 2>/dev/null) \
@@ -401,9 +449,21 @@ cmd_new() {
     esac
   fi
 
-  git switch --quiet -c "$new_branch" || die "git switch -c $new_branch failed"
+  # --no-track: a branch started from origin/<default> would otherwise take it
+  # as its upstream, and a later push would go there.
+  local err
+  if ! err=$(git switch --quiet --no-track -c "$new_branch" "$start" 2>&1); then
+    if [[ "$ff" == refused && "$branch" == "$default_branch" ]]; then
+      die "$default_branch is behind origin/$default_branch, and catching it up would overwrite uncommitted changes; commit or stash them, then cut the branch again"
+    fi
+    die "git switch -c $new_branch $start failed: $(head -1 <<<"$err")"
+  fi
   printf 'NEW_BRANCH=%s\nBASE_BRANCH=%s\nSTACKED=%s\nBASE_CR_REF=%s\nBASE_CR_URL=%s\nBASE_PUSHED=%s\n' \
     "$new_branch" "$base" "$stacked" "$cr_ref" "$cr_url" "$pushed"
+  if [[ $stacked -eq 0 ]]; then
+    printf 'DEFAULT_FF=%s\nDEFAULT_BEHIND=%s\n' "$ff" "$behind"
+    [[ -z "$fetch_err" ]] || echo "FETCH_ERROR=$(head -1 <<<"$fetch_err")"
+  fi
 }
 
 # --- retarget ---------------------------------------------------------------------

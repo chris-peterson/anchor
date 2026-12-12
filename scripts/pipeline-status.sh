@@ -80,8 +80,10 @@
 #                                              run instead of folding its runs
 #   pipeline-status.sh --job <name>               track one named job, not the pipeline
 #   pipeline-status.sh --job <name> --watch       poll that job until it settles
-#   pipeline-status.sh --pipeline <id> --job <name>   target a pipeline by id directly
-#                                              (skips commit→pipeline resolution)
+#   pipeline-status.sh --pipeline <id>            report the pipeline (GitHub: the
+#                                              run) with that id, in any mode above
+#   pipeline-status.sh --pipeline <id> --watch    poll that pipeline until it settles
+#   pipeline-status.sh --pipeline <id> --job <name>   track a job in that pipeline
 #   pipeline-status.sh --skill <name>             the skill watching, carried in
 #                                              `pipeline.watched` (probe only)
 #
@@ -90,6 +92,16 @@
 #   --timeout  <s>  / PIPELINE_WATCH_TIMEOUT   watch ceiling           (default 1800)
 #                     PIPELINE_APPEAR_TIMEOUT  wait for a pipeline to
 #                                              first appear for the sha (default 120)
+#
+# --pipeline <id> pins the pipeline (CI-17): every mode reads that pipeline by
+# id — state, page, jobs — and never resolves one from a commit, so a checkout
+# whose HEAD is stale, or has no pipeline, can't answer for a pipeline it didn't
+# run. PIPELINE_SHA and PIPELINE_BRANCH are then the pinned pipeline's own commit
+# and ref, read from the forge (the commit need not be in this checkout). On
+# GitHub the id is one workflow run, so the verdict is that run's alone, not the
+# commit's fold. An id that names nothing reads as unreachable with the forge's
+# error. --sha, --branch, --workflow, and --single-run choose which pipeline to
+# resolve, so each is refused alongside --pipeline (exit 64) rather than ignored.
 
 set -euo pipefail
 
@@ -140,15 +152,28 @@ done
 # branch/sha defaults below then read from the target repo, not the cwd.
 ctx_resolve_repo
 
-[[ -n "$branch" ]] || branch=$(git rev-parse --abbrev-ref HEAD)
-# Peel to a commit so an annotated tag passed as --branch resolves to what it
-# points at rather than to the tag object.
-[[ -n "$sha" ]]    || sha=$(git rev-parse "${branch}^{commit}")
-# Both forges match a run's commit on the full sha only, so a short one would
-# find no runs and read as a commit CI never touched.
-full_sha=$(git rev-parse --verify --quiet "${sha}^{commit}") \
-  || { echo "pipeline-status.sh: $sha does not name a commit in this checkout" >&2; exit 64; }
-sha="$full_sha"
+if [[ -n "$pipeline_id" ]]; then
+  # The id goes into an API path, so it has to be the number the forge assigned.
+  [[ "$pipeline_id" =~ ^[0-9]+$ ]] \
+    || { echo "pipeline-status.sh: --pipeline takes a numeric pipeline id, got: $pipeline_id" >&2; exit 64; }
+  # Each of these picks which pipeline to resolve; a pinned one isn't resolved,
+  # so taking one would mean ignoring it.
+  for pair in "--sha:$sha" "--branch:$branch" "--workflow:$workflow" "--single-run:$single_run"; do
+    [[ -z "${pair#*:}" ]] \
+      || { echo "pipeline-status.sh: ${pair%%:*} chooses a pipeline to resolve; --pipeline already names one" >&2; exit 64; }
+  done
+  # The pinned pipeline's own commit and ref fill these in once it's read.
+else
+  [[ -n "$branch" ]] || branch=$(git rev-parse --abbrev-ref HEAD)
+  # Peel to a commit so an annotated tag passed as --branch resolves to what it
+  # points at rather than to the tag object.
+  [[ -n "$sha" ]]    || sha=$(git rev-parse "${branch}^{commit}")
+  # Both forges match a run's commit on the full sha only, so a short one would
+  # find no runs and read as a commit CI never touched.
+  full_sha=$(git rev-parse --verify --quiet "${sha}^{commit}") \
+    || { echo "pipeline-status.sh: $sha does not name a commit in this checkout" >&2; exit 64; }
+  sha="$full_sha"
+fi
 
 # Each forge's state vocabulary → the normalized one, as a jq def. Runs and jobs
 # answer with the same vocabulary on both forges, so every probe below shares
@@ -243,11 +268,58 @@ probe_gitlab() {
       } end' <<<"$pipes"
 }
 
+# --pipeline <id>: read that pipeline (on GitHub, that run) directly, with its
+# own commit and ref, since the checkout's HEAD says nothing about it (CI-17).
+# An id the forge doesn't know fails the call, and reads as unreachable rather
+# than as `none`, which a watch would wait out as a pipeline yet to appear.
+probe_pinned_github() {
+  local run
+  run=$(gh api "repos/{owner}/{repo}/actions/runs/$pipeline_id" 2>"$forge_err") \
+    || { unreachable; return; }
+  jq -c "$JQ_GH_NORMALIZE"'
+    { id:       (.id | tostring),
+      url:      .html_url,
+      sha:      .head_sha,
+      branch:   .head_branch,
+      workflow: .name,
+      state:    normalize }' <<<"$run"
+}
+
+probe_pinned_gitlab() {
+  local pipe
+  pipe=$(glab api "projects/:fullpath/pipelines/$pipeline_id" 2>"$forge_err") \
+    || { unreachable; return; }
+  jq -c "$JQ_GL_NORMALIZE"'
+    { id:     (.id | tostring),
+      url:    .web_url,
+      sha:    .sha,
+      branch: .ref,
+      state:  normalize }' <<<"$pipe"
+}
+
+# The record for the pipeline in question: the pinned one, else the commit's.
 probe() {
+  if [[ -n "$pipeline_id" ]]; then
+    case "$forge" in
+      github) probe_pinned_github ;;
+      gitlab) probe_pinned_gitlab ;;
+    esac
+    return
+  fi
   case "$forge" in
     github) probe_github ;;
     gitlab) probe_gitlab ;;
   esac
+}
+
+# A pinned pipeline reports its own commit and ref (PIPELINE_SHA/BRANCH, and the
+# sha an announcement carries), not the checkout's. Called in the main shell on
+# each record, since a $(probe) subshell can't set them for its caller.
+adopt_pinned() {
+  local rec="$1" v
+  [[ -n "$pipeline_id" ]] || return 0
+  v=$(jq -r '.sha // ""' <<<"$rec");    if [[ -n "$v" ]]; then sha="$v"; fi
+  v=$(jq -r '.branch // ""' <<<"$rec"); if [[ -n "$v" ]]; then branch="$v"; fi
 }
 
 is_terminal() {
@@ -286,7 +358,14 @@ jobs_gitlab() {
 # one extra round of calls, not one per iteration.
 runs_breakdown_github() {
   local list acc='[]' rec rid runs jobs
-  runs=$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$sha&per_page=100" 2>"$forge_err") || return 1
+  # A pinned run is the whole breakdown: the commit's other runs aren't what
+  # the caller asked about.
+  if [[ -n "$pipeline_id" ]]; then
+    runs=$(gh api "repos/{owner}/{repo}/actions/runs/$pipeline_id" 2>"$forge_err") || return 1
+    runs=$(jq -c '{workflow_runs: [.]}' <<<"$runs")
+  else
+    runs=$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$sha&per_page=100" 2>"$forge_err") || return 1
+  fi
   list=$(jq -c --arg wf "$workflow" "$JQ_GH_NORMALIZE"'
     [ .workflow_runs[]
       | select($wf == "" or .path == $wf
@@ -474,11 +553,8 @@ fi
 # the watch it heralds will end unreachable at once rather than watch anything.
 # No pipeline yet is still a watch: the launch waits for one to appear.
 if [[ "$mode" == "probe" ]]; then
-  if [[ -n "$pipeline_id" ]]; then
-    rec=$(jq -cn --arg id "$pipeline_id" '{state:"", id:$id}')
-  else
-    rec=$(probe)
-  fi
+  rec=$(probe)
+  adopt_pinned "$rec"
   state=$(jq -r '.state' <<<"$rec")
   url=$(jq -r '.url // ""' <<<"$rec")
   echo "PIPELINE_FORGE=$forge"
@@ -499,21 +575,19 @@ fi
 
 # Job mode: track one named job inside the pipeline. One pass for status; poll
 # until the job settles for watch. Resolving the parent pipeline each iteration
-# (unless pinned by --pipeline) lets watch start before the pipeline exists.
+# lets watch start before the pipeline exists; a pinned one is read by id, so
+# its state and page describe the parent too.
 if [[ -n "$job" ]]; then
   elapsed=0
   appeared=0
   timed_out=""
   while :; do
-    if [[ -n "$pipeline_id" ]]; then
-      pid="$pipeline_id"; pstate=""; purl=""; pwf=""
-    else
-      prec=$(probe)
-      pid=$(jq -r '.id // ""' <<<"$prec")
-      pstate=$(jq -r '.state' <<<"$prec")
-      purl=$(jq -r '.url // ""' <<<"$prec")
-      pwf=$(jq -r '.workflow // ""' <<<"$prec")
-    fi
+    prec=$(probe)
+    adopt_pinned "$prec"
+    pid=$(jq -r '.id // ""' <<<"$prec")
+    pstate=$(jq -r '.state' <<<"$prec")
+    purl=$(jq -r '.url // ""' <<<"$prec")
+    pwf=$(jq -r '.workflow // ""' <<<"$prec")
 
     if [[ "$pstate" == unreachable ]]; then
       jrec="$prec"
@@ -554,6 +628,7 @@ fi
 
 if [[ "$mode" == "status" ]]; then
   rec=$(probe)
+  adopt_pinned "$rec"
   emit "$(jq -r '.state' <<<"$rec")" \
        "$(jq -r '.url // ""' <<<"$rec")" \
        "$(jq -r '.id // ""' <<<"$rec")" \
@@ -570,6 +645,7 @@ appeared=0
 timed_out=""
 while :; do
   rec=$(probe)
+  adopt_pinned "$rec"
   state=$(jq -r '.state' <<<"$rec")
   url=$(jq -r '.url // ""' <<<"$rec")
   id=$(jq -r '.id // ""' <<<"$rec")

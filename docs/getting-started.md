@@ -61,7 +61,9 @@ ceremony. Narrow it again the day something surprises you.
 
 Every step waits for you only in `default` mode. A session with no permission
 mode configured starts in auto mode, where Claude Code's classifier can clear a
-step without asking you.
+step without asking you, unless your organization's server-managed settings set
+a `defaultMode` (Claude Code 2.1.326 and later), in which case it starts in that
+mode.
 
 **A read-only start is a real start.** `commit` still reads the diff, still
 reviews it with you, still drafts the message. In `default` mode it stops at

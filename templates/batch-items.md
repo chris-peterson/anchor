@@ -122,15 +122,31 @@ the review, and anything with no line to sit on are not comments and never
 reach the batch.
 
 - **File**: `comments/<n>-<basename>-<line>.md`, `<n>` its number in the
-  findings, holding the comment exactly as it will post: the reason, and for a
-  suggestion a blank line and the forge's suggestion block. No header.
+  findings.
+- **Header and body**: where it posts in the header, and below it the comment
+  exactly as it will post: the reason, and for a suggestion a blank line and the
+  forge's suggestion block.
+
+  ```text
+  posts-on: <file>:<startLine>[-<endLine>] (<new | old>)
+  ---
+
+  <comment>
+  ```
+
+  The site is a field so it can't be mistaken for the comment, and the body is
+  the comment as it will post (as-is, unless edits are requested during
+  this pass), so nothing else in the file is (REVIEW-42).
 - **Current text**: none; a comment is new.
 - **`id`**: `<n>`, the finding's number.
 - **`url`**: the CR's web URL.
-- **Notes**: a file-level note naming where it posts, `<file>:<line>` and the
-  side, with the line's text, so the comment is read beside the code it sits on.
+- **Notes**: a file-level note quoting the lines it sits on, so the comment is
+  read beside the code. `batch-edit.sh` ends the item's opening note with the
+  reminder that notes don't post.
 - **Publish**: the item's `body` as the finding's `body` in the findings file,
-  posted by `review-post.sh`.
+  posted by `review-post.sh`. A `posts-on` the user changed moves the comment:
+  it goes into the next batch as a `change`, redrafted at the new site, since a
+  suggestion block replaces the lines it is anchored to.
 
 ## Overall comment
 

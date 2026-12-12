@@ -55,6 +55,13 @@ case "$sub" in
   api)
     path="${1:-}"
     case "$path" in
+      # One run by id, as `actions/runs/<id>` answers: the object, or a 404.
+      *actions/runs/[0-9]*)
+        id="${path##*actions/runs/}"
+        r=$(jq -c --argjson id "$id" 'first(.[] | select(.id == $id)) // empty' "$GH_RUNS")
+        [ -n "$r" ] || { echo "HTTP 404: Not Found (https://api.github.com/$path)" >&2; exit 1; }
+        printf '%s\n' "$r"
+        ;;
       *actions/runs*)
         sha="${path##*head_sha=}"; sha="${sha%%&*}"
         jq -c --arg sha "$sha" \
@@ -112,6 +119,19 @@ case "$path" in
     if [ -n "${GLAB_JOBS_FAIL:-}" ]; then echo "$GLAB_JOBS_FAIL" >&2; exit 1; fi
     if [ -n "${GLAB_SEQ:-}" ]; then jq -c '.' "$(seq_file jobs)"; exit 0; fi
     jq -c '.' "$GLAB_JOBS"
+    ;;
+  # One pipeline by id, as `pipelines/<id>` answers: the object, or a 404.
+  *pipelines/[0-9]*)
+    id="${path##*pipelines/}"
+    src="$GLAB_PIPES"
+    if [ -n "${GLAB_SEQ:-}" ]; then
+      n=$(( $(cat "$GLAB_SEQ/poll" 2>/dev/null || echo 0) + 1 ))
+      echo "$n" > "$GLAB_SEQ/poll"
+      src=$(seq_file pipes)
+    fi
+    p=$(jq -c --argjson id "$id" 'first(.[] | select(.id == $id)) // empty' "$src")
+    [ -n "$p" ] || { echo "404 Not Found" >&2; exit 1; }
+    printf '%s\n' "$p"
     ;;
   *pipelines*)
     if [ -n "${GLAB_SEQ:-}" ]; then
@@ -574,5 +594,133 @@ got=$(announced pipeline.updated "$o" | while IFS= read -r l; do
       done | paste -sd ' ' -)
 [ "$got" = "plan>none>running plan>running>success" ] || fail "a job watch announces the job's changes: $got"
 ok "a job watch announces the tracked job's changes, naming it"
+
+# ===================== --pipeline pins the pipeline (CI-17, #191) ============
+# The bug: without --job, --pipeline was dropped and the pipeline resolved from
+# the checkout's HEAD — a stale checkout answered `success` from an older
+# pipeline while the named one was still running. The pinned pipeline is for a
+# commit this checkout has never seen.
+other_sha=ffffffffffffffffffffffffffffffffffffffff
+
+# GitHub: HEAD has an older green run; the pinned run is for a newer commit.
+runs_fixture "$(cat <<JSON
+[ { "id": 3040, "name": "Release", "path": ".github/workflows/release.yml",
+    "event": "release", "head_branch": "v1.1.0", "head_sha": "$sha",
+    "status": "completed", "conclusion": "success",
+    "created_at": "2026-07-28T21:44:21Z",
+    "html_url": "https://github.com/acme/widget/actions/runs/3040" },
+  { "id": 3817, "name": "Test", "path": ".github/workflows/test.yml",
+    "event": "push", "head_branch": "feature", "head_sha": "$other_sha",
+    "status": "in_progress", "conclusion": null,
+    "created_at": "2026-07-29T09:00:00Z",
+    "html_url": "https://github.com/acme/widget/actions/runs/3817" } ]
+JSON
+)"
+run_jobs_fixture 3817 '[ { "name": "unit", "status": "in_progress", "conclusion": null, "databaseId": 71,
+                           "url": "https://github.com/acme/widget/actions/runs/3817/job/71" } ]'
+o=$(run --pipeline 3817)
+[ "$(val PIPELINE_ID "$o")" = 3817 ] || fail "--pipeline without --job reports the named run: $o"
+[ "$(val PIPELINE_URL "$o")" = "https://github.com/acme/widget/actions/runs/3817" ] \
+  || fail "the URL is the named run's, not HEAD's: $o"
+[ "$(val PIPELINE_STATE "$o")" = running ] || fail "the named run's own state, not HEAD's success: $o"
+[ "$(val PIPELINE_SHA "$o")" = "$other_sha" ] || fail "PIPELINE_SHA is the pinned run's commit: $o"
+[ "$(val PIPELINE_BRANCH "$o")" = feature ] || fail "PIPELINE_BRANCH is the pinned run's ref: $o"
+b=$(val PIPELINE_RUNS "$o")
+[ "$(jq -r '[.[].id] | join(",")' <<<"$b")" = 3817 ] || fail "the breakdown is the pinned run alone: $b"
+[ "$(jq -r '.[0].jobs[0].name' <<<"$b")" = unit ] || fail "the pinned run carries its jobs: $b"
+ok "--pipeline <id> reports that GitHub run, not the one for the checkout's HEAD"
+
+o=$(PIPELINE_POLL_INTERVAL=0 PIPELINE_WATCH_TIMEOUT=0 run --pipeline 3817 --watch)
+[ "$(val PIPELINE_STATE "$o")" = running ] && [ "$(val PIPELINE_TIMEOUT "$o")" = 1 ] \
+  || fail "a watch on a pinned run in flight doesn't settle on HEAD's green run: $o"
+[ "$(val PIPELINE_ID "$o")" = 3817 ] || fail "the watch reports the pinned run: $o"
+ok "--pipeline <id> --watch keeps watching the named run while it is in flight"
+
+o=$(PIPELINE_POLL_INTERVAL=0 run --pipeline 3040 --watch)
+[ "$(val PIPELINE_STATE "$o")" = success ] && [ "$(val PIPELINE_ID "$o")" = 3040 ] \
+  || fail "a watch on a settled pinned run settles on it: $o"
+ok "--pipeline <id> --watch settles when the named run has"
+
+o=$(run --pipeline 3817 --probe --skill pipeline)
+line=$(announced pipeline.watched "$o")
+[ "$(val PIPELINE_STATE "$o")" = running ] || fail "a pinned probe reads the run: $o"
+[ "$(body "$line" | jq -r '[.uri, .sha] | join(" ")')" \
+  = "https://github.com/acme/widget/actions/runs/3817 $other_sha" ] \
+  || fail "pipeline.watched names the pinned run and its commit: $line"
+ok "--pipeline <id> --probe announces the named run"
+
+o=$(run --pipeline 3817 --job unit)
+[ "$(val PIPELINE_JOB_STATE "$o")" = running ] || fail "the job is read from the pinned run: $o"
+[ "$(val PIPELINE_STATE "$o")" = running ] && [ "$(val PIPELINE_SHA "$o")" = "$other_sha" ] \
+  || fail "in job mode the parent keys describe the pinned run: $o"
+ok "--pipeline <id> --job describes the pinned run as the parent"
+
+o=$(run --pipeline 999)
+[ "$(val PIPELINE_STATE "$o")" = unreachable ] || fail "an id naming no run is unreachable, not none: $o"
+grep -q '^PIPELINE_ERROR=HTTP 404' <<<"$o" || fail "the forge's error reaches stdout: $o"
+ok "--pipeline naming no GitHub run reports unreachable with the error"
+
+for extra in "--sha $sha" "--branch main" "--workflow test.yml" "--single-run" ; do
+  # shellcheck disable=SC2086 # the flag and its value split on purpose
+  if o=$(run --pipeline 3817 $extra 2>&1); then
+    fail "--pipeline with ${extra%% *} should be refused: $o"
+  fi
+  grep -q -- "${extra%% *}" <<<"$o" || fail "the refusal names ${extra%% *}: $o"
+done
+rc=0; run --pipeline 3817 --sha "$sha" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 64 ] || fail "a refused combination exits 64, got $rc"
+rc=0; o=$(run --pipeline 'abc' 2>&1) || rc=$?
+[ "$rc" = 64 ] || fail "a non-numeric --pipeline exits 64, got $rc: $o"
+grep -q 'numeric' <<<"$o" || fail "the refusal says the id must be numeric: $o"
+ok "--pipeline refuses a resolution flag or a non-numeric id with exit 64"
+
+# GitLab: HEAD has no pipeline at all; the pinned one is for another commit.
+cat > "$work/pipes.json" <<JSON
+[ { "id": 3817423, "sha": "$other_sha", "ref": "main", "status": "running",
+    "web_url": "https://gitlab.example.com/acme/gadget/-/pipelines/3817423" } ]
+JSON
+cat > "$work/gl-jobs.json" <<'JSON'
+[ { "name": "build", "stage": "build", "status": "running",
+    "web_url": "https://gitlab.example.com/acme/gadget/-/jobs/40" } ]
+JSON
+o=$(bash "$status" --repo "$gl_repo")
+[ "$(val PIPELINE_STATE "$o")" = none ] || fail "precondition: HEAD has no GitLab pipeline: $o"
+o=$(bash "$status" --repo "$gl_repo" --pipeline 3817423)
+[ "$(val PIPELINE_ID "$o")" = 3817423 ] && [ "$(val PIPELINE_STATE "$o")" = running ] \
+  || fail "--pipeline reports the named GitLab pipeline: $o"
+[ "$(val PIPELINE_URL "$o")" = "https://gitlab.example.com/acme/gadget/-/pipelines/3817423" ] \
+  || fail "the URL is the named pipeline's: $o"
+[ "$(val PIPELINE_SHA "$o")" = "$other_sha" ] || fail "PIPELINE_SHA is the pinned pipeline's commit: $o"
+[ "$(jq -r '.[0].jobs[0].name' <<<"$(val PIPELINE_RUNS "$o")")" = build ] \
+  || fail "the pinned pipeline carries its jobs: $o"
+ok "--pipeline <id> reports that GitLab pipeline though HEAD has none"
+
+# The watch plays forward: HEAD's pipeline is green throughout, the pinned one
+# runs for two polls and then passes. Only the pinned one's settling ends it.
+rm -f "$seq"/*
+gl_two() {
+  printf '[ { "id": 771, "sha": "%s", "ref": "main", "status": "success",
+              "web_url": "https://gitlab.example.com/acme/gadget/-/pipelines/771" },
+            { "id": 3817423, "sha": "%s", "ref": "main", "status": "%s",
+              "web_url": "https://gitlab.example.com/acme/gadget/-/pipelines/3817423" } ]' \
+    "$gl_sha" "$other_sha" "$1"
+}
+gl_two running > "$seq/pipes-1.json"; printf '[]' > "$seq/jobs-1.json"
+gl_two running > "$seq/pipes-2.json"
+gl_two success > "$seq/pipes-3.json"
+o=$(GLAB_SEQ="$seq" PIPELINE_POLL_INTERVAL=0 bash "$status" --repo "$gl_repo" --pipeline 3817423 --watch)
+[ "$(val PIPELINE_STATE "$o")" = success ] && [ "$(val PIPELINE_ID "$o")" = 3817423 ] \
+  || fail "the GitLab watch settles on the pinned pipeline: $o"
+[ "$(cat "$seq/poll")" -ge 3 ] || fail "the watch polled until the pinned pipeline settled, not once: $(cat "$seq/poll")"
+got=$(announced pipeline.updated "$o" | while IFS= read -r l; do
+        body "$l" | jq -r '[.previous, .state] | join(">")'
+      done | paste -sd ' ' -)
+[ "$got" = "none>running running>success" ] || fail "the pinned watch announces its own changes: $got"
+ok "--pipeline <id> --watch on GitLab waits for the named pipeline, not HEAD's"
+
+o=$(bash "$status" --repo "$gl_repo" --pipeline 5)
+[ "$(val PIPELINE_STATE "$o")" = unreachable ] || fail "an id naming no GitLab pipeline is unreachable: $o"
+grep -q '^PIPELINE_ERROR=404' <<<"$o" || fail "the forge's error reaches stdout: $o"
+ok "--pipeline naming no GitLab pipeline reports unreachable with the error"
 
 echo "all pipeline-status tests passed"

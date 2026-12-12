@@ -16,6 +16,14 @@ prose skills consult this guide for the tone discipline — `commit`,
   - Bad: *"The serializer has always omitted file and line attributes."*
   - Better: *"The serializer omits file and line attributes."*
 
+  Dropping the blame doesn't drop the tense. In a commit body or CR
+  description for the change that fixes it, the sentence above is false on the
+  tree it ships with; there it reads *"Before this change, the serializer
+  omitted file and line attributes"*, which states the defect without the
+  blame. The present-tense version is right where the prose describes the code
+  as it stands, as an issue body does. The rule is *Tense in the body* in the
+  [commit-message template](/templates/commit-message?id=tense-in-the-body).
+
 - **Minimizing qualifiers about size or scope.** Anything that leads with the
   change's small footprint, whether an adjective (*"one short block"*, *"a tiny
   fix"*, *"trivial change"*), a count used as a framing device (*"one line, in

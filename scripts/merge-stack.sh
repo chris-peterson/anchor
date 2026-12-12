@@ -75,6 +75,9 @@
 #   STACK_COMPLETE=<0|1>        every CR asked for landed
 #   TARGET_BRANCH, MERGE_SHA    the default branch, and the last commit landed
 #   CLEANUP=<ok|incomplete>, CLEANUP_DETAIL=<why>
+#   TARGET_HELD_BY=<path>       another worktree has the default branch checked
+#                               out, so this one was left on origin/<default>,
+#                               detached (merge.sh)
 #   CONFIRM_OTHERS=<ref:author,...>   (exit 66) linking needs the user's yes
 #
 # Errors: MERGE_STACK_ERROR=<message>, plus MERGE_STACK_AUTH=1 when the forge
@@ -100,6 +103,8 @@ here="$(dirname "${BASH_SOURCE[0]}")"
 source "$here/lib/resolve-context.sh"
 # shellcheck source=lib/forge-url.sh
 source "$here/lib/forge-url.sh"
+# shellcheck source=lib/target-checkout.sh
+source "$here/lib/target-checkout.sh"
 
 usage() {
   echo "usage: merge-stack.sh plan [--repo <path>] | land --path <atomic|sequential> --crs <n:sha,...> --method <m> --squash <0|1> [--next <n>] [--stack-number <n>] [--link] [--allow-others] [--repo <path>]" >&2
@@ -476,6 +481,7 @@ land_sequential() {
     merge_sha=$(kv MERGE_SHA "$out")
     cleanup=$(kv CLEANUP "$out")
     cleanup_detail=$(kv CLEANUP_DETAIL "$out")
+    held_by=$(kv TARGET_HELD_BY "$out")
     landed+=("$mark${nums[i]}")
     echo "STACK_LANDED_CR=$mark${nums[i]} $merge_sha $(kv CR_URL "$out")"
     if [[ "$cleanup" != ok ]]; then
@@ -490,6 +496,7 @@ land_sequential() {
   [[ ${#landed[@]} -gt 0 ]] || return 0
   echo "CLEANUP=${cleanup:-ok}"
   [[ -z "$cleanup_detail" ]] || echo "CLEANUP_DETAIL=$cleanup_detail"
+  [[ -z "${held_by:-}" ]] || echo "TARGET_HELD_BY=$held_by"
 }
 
 land_atomic() {
@@ -561,8 +568,8 @@ land_atomic() {
         || incomplete "could not delete $branch on origin: $(head -1 <<<"$err")"
     fi
   done
-  err=$(git checkout --quiet "$default" 2>&1) || incomplete "could not check out $default: $err"
-  err=$(git pull --quiet --ff-only 2>&1)      || incomplete "could not fast-forward $default: $err"
+  anchor_checkout_target "$default" || incomplete "$ANCHOR_TARGET_ERROR"
+  [[ -z "$ANCHOR_TARGET_HELD_BY" ]] || echo "TARGET_HELD_BY=$ANCHOR_TARGET_HELD_BY"
   for branch in "${branches[@]}"; do
     git show-ref --verify --quiet "refs/heads/$branch" || continue
     if ! err=$(git branch -d "$branch" 2>&1); then

@@ -9,8 +9,9 @@
 #   REVIEW_INDEX=<id>   the reviewed paths' index entries, for commit.sh
 #                       --reviewed-index (scripts/lib/stage-paths.sh)
 #
-# The mode follows the subject: `edit` where the review is one file with no prior
-# version, `diff` everywhere else. Adapters live in scripts/review/, one per mode,
+# Every review opens in `diff` (revdiff), a lone first draft included; `edit` runs
+# only when asked for with --mode, or where a draft with no prior version can't
+# reach revdiff and can reach an editor. Adapters live in scripts/review/, one per mode,
 # and each defines emit_review; a diff tool's own half lives under
 # scripts/review/tools/. Range/header resolution is mode-agnostic and stays
 # here.
@@ -71,9 +72,9 @@ set -euo pipefail
 #     which still holds the hunks the commit leaves out.
 # A review is resolved on two axes, and they are not the same question:
 #
-#   mode     the shape the review takes — `edit` or `diff`. The subject decides
-#            it (subject_default_mode); there is no key, because the shape that
-#            fits is a property of what is being reviewed rather than a taste.
+#   mode     the shape the review takes — `edit` or `diff`. Always `diff`
+#            unless --mode says otherwise (CONFIG-15); there is no key. The
+#            editor is a per-file switch inside revdiff (`e`), not a mode.
 #   tool     the tool that runs that mode. `anchor.edit.tool` names the
 #            editor (else git's chain). Every `diff` review runs revdiff
 #            (CONFIG-15a): `anchor.diff.tool` and git's `diff.tool` are read
@@ -86,8 +87,8 @@ set -euo pipefail
 # availability question below.
 #
 #   --skill <name>  tells an adapter which artifact is under review. It does not
-#     pick the mode — the subject does, always.
-#   --mode <edit|diff>  run this mode rather than the one the subject picks —
+#     pick the mode.
+#   --mode <edit|diff>  run this mode rather than the default `diff` —
 #     what a caller passes back after probing, so the review opens in the shape
 #     the probe said was reachable.
 #   --tool <name>  run this tool within the mode, ignoring the config key.
@@ -231,24 +232,24 @@ subject_flag="${1:-}"
 subject_left=""
 [[ "$subject_flag" != "--files" ]] || subject_left="${2:-}"
 
-# The mode default turns on one question: has this review got a diff to show
-# (CONFIG-15)?
-#
-# A `--files` review with an empty left side is one file with no prior version —
-# every line of it new. A viewer marks the whole thing as added and asks the
-# reviewer to comment their way to a rewrite of a document an editor could have
-# handed them, so that case takes `edit`. Everything else names a base to compare
-# against — a left side with text in it, or a git range — and per-hunk annotation
-# on real hunks is what `diff` is for.
+# Every review opens in `diff` (CONFIG-15), one file with no prior version
+# included. revdiff shows that draft against nothing, which reads as the
+# document itself with every line added; the reviewer notes what to change and
+# the agent makes the edit, and `e` hands one file to the editor where typing the
+# change is quicker than describing it (DIFF-45). Reading and annotating is the
+# rule, hand-editing the exception, so the editor is a per-file switch inside the
+# review rather than the shape a whole review takes.
 subject_default_mode() {
-  [[ "$subject_flag" == "--files" ]] || { printf 'diff'; return; }
-  # Whitespace counts as empty: a `> file` that captured an absent description
-  # leaves a newline, and one newline is not a prior version.
-  if [[ -n "$subject_left" ]] && grep -q '[^[:space:]]' "$subject_left" 2>/dev/null; then
-    printf 'diff'
-  else
-    printf 'edit'
-  fi
+  printf 'diff'
+}
+
+# Whether this review is one drafted file with no prior version: the one subject
+# an `edit` review can stand in for when revdiff can't open (DIFF-11). Whitespace
+# counts as empty: a `> file` that captured an absent description leaves a
+# newline, and one newline is not a prior version.
+subject_is_first_draft() {
+  [[ "$subject_flag" == "--files" ]] || return 1
+  ! { [[ -n "$subject_left" ]] && grep -q '[^[:space:]]' "$subject_left" 2>/dev/null; }
 }
 
 # The superseded key, reported once. `anchor.reviewBackend` held a mode and a
@@ -288,12 +289,10 @@ resolved_mode_source=""
 resolved_tool=""
 resolved_tool_source=""
 
-# The mode has no key. Which shape fits is a property of the review — one file
-# with nothing to compare against has no diff to show — so reading it off the
-# subject is the answer, and a key would only let a user ask for the shape that
-# does not fit. A probe therefore has to be given the same subject the launch
-# will get, or it answers a different review's question. `--mode` stays, since
-# that is how a probe hands its answer to the launch.
+# The mode has no key: every review is `diff` (CONFIG-15), and a key would only
+# let a user ask for a shape that drops the notes, the Review box, and the
+# replies a 2.0 review is made of. `--mode` stays, since that is how a probe
+# hands its answer to the launch.
 resolve_mode() {
   if [[ -n "$mode_override" ]]; then
     resolved_mode="$mode_override"
@@ -335,38 +334,27 @@ mode_available() {
 }
 
 # The mode to run, or the one that can open standing in for it. A mode the
-# *subject* picked is anchor's own read, so an `edit` with nowhere to open gives
-# way to a viewer rather than dead-ending a flow in a host problem the user was
-# never warned about. A mode a caller *asked* for with --mode is kept whether or
-# not it can open, so its own report names the missing piece: that flag is how a
-# probe's answer reaches the launch, and quietly running a different shape than
-# the one just reported is the disagreement the probe exists to prevent.
+# *subject* picked is anchor's own read, so where revdiff can't open a lone first
+# draft, an editor that can open stands in for it rather than stopping a flow
+# over a viewer the user hasn't installed: that review has a whole document to
+# hand over, and handing it over was its shape before every review opened in
+# revdiff. Nothing else gives way — a changeset or a revision has nothing an
+# editor can show in its place, so a revdiff that can't run stops it (DIFF-48).
+# A mode a caller *asked* for with --mode is kept whether or not it can open, so
+# its own report names the missing piece: that flag is how a probe's answer
+# reaches the launch, and quietly running a different shape than the one just
+# reported is the disagreement the probe exists to prevent.
 #
-# Giving way takes a `diff` review that can actually open: revdiff installed and
-# new enough, and a host to draw it in. Where it can't, the subject's `edit` is
-# kept and its own report names the editor problem instead of trading it for a
-# viewer problem.
-#
-# The `diff` half is resolved and asked here rather than read off the settled
-# state, which still holds `edit`'s editor at this point — the two answers would
-# otherwise be crossed, and the mode would give way on whether an *editor* is
-# installed.
-diff_mode_openable() {
-  local keep_mode="$resolved_mode" keep_tool="$resolved_tool" keep_src="$resolved_tool_source"
-  local openable=1
-  resolved_mode="diff"; resolved_tool=""; resolved_tool_source=""
-  resolve_tool
-  mode_available diff || openable=0
-  resolved_mode="$keep_mode"; resolved_tool="$keep_tool"; resolved_tool_source="$keep_src"
-  [[ "$openable" -eq 1 ]]
-}
-
+# Giving way takes an `edit` review that can actually open: an editor, and a
+# host to draw it in. Where it can't, `diff` is kept and its own report names
+# revdiff's problem.
 usable_mode() {
   local preferred="$1"
-  if [[ "$preferred" == "edit" && "$resolved_mode_source" == "subject" ]] \
-     && ! anchor_editor_available \
-     && diff_mode_openable; then
-    printf 'diff'; return
+  if [[ "$preferred" == "diff" && "$resolved_mode_source" == "subject" ]] \
+     && subject_is_first_draft \
+     && ! mode_available diff \
+     && anchor_editor_available; then
+    printf 'edit'; return
   fi
   printf '%s' "$preferred"
 }
@@ -457,8 +445,8 @@ if [[ "$probe_only" == "1" ]]; then
   echo "REVIEW_TOOL=$resolved_tool"
   echo "REVIEW_MODE_SOURCE=$resolved_mode_source"
   echo "REVIEW_TOOL_SOURCE=$resolved_tool_source"
-  # Reported only when the run would use something else — a mode the subject
-  # picked with nowhere to open. The caller has a name to say out loud, so what
+  # Reported only when the run would use something else — a first draft's
+  # `diff` with nowhere to open, standing in an editor (usable_mode). The caller has a name to say out loud, so what
   # opens isn't discovered as a surprise window.
   [[ -z "$preferred_mode" ]] || echo "REVIEW_MODE_CONFIGURED=$preferred_mode"
   if mode_available "$resolved_mode"; then

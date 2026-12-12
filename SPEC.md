@@ -48,7 +48,9 @@ behavior, not an independent authority — review them against the source.
   output by an adapter. Defined under DIFF.
 - **Review mode** — the shape a review takes: `edit`, where the reviewer is handed
   the drafted artifact and what they save is the artifact, or `diff`, where they
-  are shown a changeset and comment on it. Picked by the subject (CONFIG-15).
+  are shown a changeset and comment on it. Every review is `diff`; `edit` runs
+  only when asked for, or standing in for a first draft revdiff can't open
+  (CONFIG-15, DIFF-11).
 - **Review tool** — the tool that runs a mode: the user's editor in `edit`, a
   viewer in `diff`. A mode may have several; the two questions are resolved
   apart, so a new viewer is not a new mode.
@@ -177,6 +179,14 @@ behavior, not an independent authority — review them against the source.
   session staged shall not change this route.
 - **[COMMIT-06]** The system shall write the commit message per the commit-message
   template, spending effort on the why rather than the how.
+- **[COMMIT-06a]** The system shall write the body in the tense of the tree each
+  sentence describes: past for the tree before the commit, present for what the
+  commit does and for what holds on both sides, so a change that replaces a value
+  puts the old value in the past and the new one in the present. A sentence false
+  on the tree after the commit shall be in the past tense or marked as describing
+  the before-state. A squash's or an amend's combined message shall take the tree
+  before the commit it rewrites as its before-state and shall not describe the
+  tree in between.
 - **[COMMIT-07]** While HEAD is the default branch, the system shall offer to
   create a feature branch (slugged from the subject) before committing rather
   than commit directly to the default branch.
@@ -347,6 +357,14 @@ check.
   reported only in the block can be summarized into "that step was moot" and
   passed over — which drops the CR from the chain silently, with the steps after
   it (a merge, a release) still running.
+- **[PREPARE-02b]** If HEAD is the default branch with commits origin lacks and
+  no uncommitted work, then the system shall move those commits onto a new
+  feature branch, named with the user's confirmation and checked out, and point
+  the local default branch at origin's, before directing the user to
+  `/anchor:commit` to push it. Neither move shall run a command that discards
+  working-tree changes: a harness that blocks such a command until it has checked
+  the tree itself would stop the step half done, with the feature branch created
+  and the default branch still ahead.
 - **[PREPARE-03]** When the author approves the drafted description, the system shall
   open a draft CR against the already-pushed branch carrying that approved text, and
   shall not push. The description is complete before the CR exists — the Review
@@ -381,6 +399,15 @@ check.
 - **[PREPARE-08]** The system shall draft the description leading with why, for a
   reader unfamiliar with the system, using the canonical section headings
   verbatim.
+- **[PREPARE-08a]** The system shall write the description in the tense of the
+  tree each sentence describes, as a commit body does (COMMIT-06a), with the
+  target branch after the merge as the after-state. Where the description is
+  composed into a project's own template, the section receiving the why shall
+  mark the before-state, and sections describing the result (a changes list,
+  done-when items, test coverage) shall describe the tree after the change, so no
+  present-tense sentence about the before-state goes unmarked in any section.
+  Marking the before-state shall not count as framing the change by what it
+  replaces.
 - **[PREPARE-09]** Before drafting Context, the system shall run an anti-recency
   check dispositioning recent iterations as centerpiece, footnote, or cut.
 - **[PREPARE-10]** The system shall deep-link Review-guide references to the specific
@@ -517,6 +544,15 @@ check.
   is something the author asked for when they stacked the branch; leaving the
   link for later left the stack view and number missing until someone linked
   it by hand.
+- **[PREPARE-28]** When the system sets a GitLab ordering dependency
+  (PREPARE-12), it shall name each predecessor by its global id, read from the
+  predecessor's own record in whichever project holds it, and shall set one link
+  per predecessor. If setting a link returns `404`, then the system shall read
+  it as an instance without the dependency API only where listing what the CR
+  waits on also returns `404`, and otherwise shall surface the `404` as an error
+  rather than tell the author the order can't be enforced. The predecessor's iid
+  form returned `404` on an instance whose API set the same link by id, and the
+  skill read that as a missing API.
 
 ### REVIEW — Review a change request
 
@@ -870,6 +906,13 @@ ready.
   fixed, the Review status the CR's description carries) or list what did not
   happen. The user read every round as it happened, and a recap of it buries
   the one line they need: where it landed and what is still theirs.
+- **[REVIEW-42]** In the batch of comments (REVIEW-09), the system shall hold
+  each comment's site (file, lines, side) in a field apart from its text, shall
+  say on each comment that no note posts, and shall post the text below the
+  field as it stands. Where the user changes a comment's site, the system shall
+  redraft the comment at that site in another batch. In revdiff a note and a
+  comment look alike, so a batch that mixes them leaves the user unsure which
+  words go out under their name.
 
 
 ### FEEDBACK — Resolve feedback
@@ -968,6 +1011,15 @@ the branch is behind.
   the user opened, the system shall ask before anything moves, and after the
   push shall give the user a message for that CR's author, ready to copy, saying
   the branch was rewritten and how to pick it up.
+- **[REBASE-09]** Where the branch's first commits already landed on its base
+  through a squash merge, which git can't match by patch and would replay, each
+  conflicting with its own squashed copy, the system shall report the commit the
+  base covers through, the commits a cut there would drop, and where the base
+  still differs from that commit, and shall ask before dropping them; declined,
+  the whole branch rebases as before. Given a cut point, detected or named by
+  the user, the system shall replay only the commits after it onto the base,
+  force-pushing under the same lease and confirmations as any run (REBASE-05,
+  REBASE-08). A branch with no landed prefix shall rebase with no new question.
 
 ### STACK — Stack
 
@@ -990,6 +1042,15 @@ repeats every commit beneath it.
   cut a branch for it at the current commit, on top of the current branch, and
   say how its CR will stack: on the current branch's CR, or with `--onto` where
   the current branch has none yet.
+- **[STACK-03a]** When the system cuts a branch from the default branch (HEAD on
+  it, or asked for with `--from-default` while another branch is checked out),
+  it shall first fetch origin with pruning and fast-forward the local default
+  branch to origin's, then cut at origin's tip, so the work doesn't start on a
+  base review has to rebase, and say how many commits it caught up. Where the
+  local default branch holds commits origin lacks, the system shall cut from it
+  and say how far it is behind. Where catching up would overwrite uncommitted
+  changes, it shall cut nothing and say so. Where origin can't be reached, it
+  shall cut from what the checkout last saw and say the fetch failed.
 - **[STACK-04]** When the user names a CR or branch to stack onto, the system
   shall point the current branch's CR at that branch, then rebase onto it as
   REBASE describes. A CR that isn't open, a branch origin doesn't have, and a
@@ -1063,6 +1124,11 @@ step after `prepare-review` opens the CR and `resolve-feedback` clears its threa
   surface it and ask the user to refresh credentials rather than retry or fall back.
 - **[MERGE-15]** After a successful merge, the system shall return the local checkout
   to the CR's target branch, pull the merged result, and delete the merged local branch.
+  Where another worktree of the repo has the target branch checked out, git
+  refuses to check it out a second time, so the system shall instead put the
+  checkout on the remote's target branch, detached, and name the worktree that
+  holds the branch rather than moving that worktree's branch, which may carry
+  someone else's work in progress.
 - **[MERGE-16]** After a successful merge, the system shall watch the pipeline the
   merge triggered on the target branch and report it without the user asking,
   gated on the same keys as the push-side skills and scoped to the landed SHA the
@@ -1244,9 +1310,15 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   the author where several do, and attaching none where none does.
 - **[ISSUES-10]** Where the issue already exists, the system shall only add the
   labels and milestone it lacks, and shall not remove or replace the ones already on
-  it.
-- **[ISSUES-11]** The system shall present the labels and milestone with the drafted
-  body for one approval rather than gating them separately.
+  it unless the reviewer does so in the review.
+- **[ISSUES-11]** The system shall present the title, labels, and milestone with
+  the drafted body for one approval rather than gating them separately: as front
+  matter in the one file the reviewer reads and can edit, over the body, and on an
+  update diffed against the issue as it stands in the same shape. The write shall
+  set what the approved file holds, refusing a label or milestone the project
+  does not define (ISSUES-07). Details beside the file can only be commented on, so
+  a label the reviewer wanted changed was a note for the agent to carry back into
+  a draft it couldn't show them.
 - **[ISSUES-12]** The system shall head that presentation with a link to where the
   write lands — the target project's issue list on a create, the issue itself on an
   update — above the title and the labels and milestone.
@@ -1259,7 +1331,7 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   calendar date the reviewer approved, and shall report a stored date that
   differs from it.
 - **[ISSUES-15]** When the system has drafted a single issue, it shall open the
-  draft in a review tool (`edit` mode on a create, `diff` on an update) before
+  draft in a review tool (`diff`, on a create as on an update) before
   asking anything about writing it, and shall ask in chat only where the review
   did not grade the draft.
 
@@ -1384,6 +1456,14 @@ ranking it, recommending a next step, and flagging stale issues.
   naming the value where it names no commit. The forges match a run's commit on
   the full sha only, so an abbreviated one finds no runs and reads as a commit
   CI never touched.
+- **[CI-17]** Where a pipeline is named by its id, the system shall report or
+  watch that pipeline — its state, page, jobs, commit, and ref — in every mode,
+  without resolving a pipeline from a commit, and shall refuse an argument that
+  would choose a different pipeline rather than ignore either. If the forge
+  knows no pipeline by that id, then the system shall report the forge as
+  unreachable, with its error. A checkout whose HEAD is behind, or has no
+  pipeline, otherwise answers for a pipeline it didn't run, and a watch settles
+  on an older green one while the named one is still running.
 
 ### DIFF — Review integration
 
@@ -1420,7 +1500,7 @@ this" nullability from SARIF's `notApplicable`.
     quote?:      string,        // the context-file lines a note there sat on
     raw?:        string         // the tool's verbatim comment text
   }],
-  editedFields: [{ target: "commit-message" | "description" | "issue-body" | "release-notes",
+  editedFields: [{ target: "commit-message" | "description" | "issue" | "release-notes",
                    original?: string, edited: string }],
   capabilities: {
     producesVerdict: bool, perHunkReview: bool,
@@ -1484,19 +1564,19 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-09]** The system shall carry each comment's tool-verbatim text in
   `raw` so feedback the normalization cannot represent is not lost.
 - **[DIFF-11]** The system shall resolve both axes against what can actually
-  open. On the **mode** axis: a mode the subject picked (CONFIG-15) that cannot
-  open — `edit` with no editor to reach (DIFF-16, DIFF-17) — shall give way to
-  one that *can*, since it is a choice nobody made; a mode the caller
-  asked for explicitly shall be kept whether or not it can open, so its own report
-  names the missing piece, substituting a viewer for a requested `edit` answering a
-  different question than the caller asked. Giving way requires the other mode to
-  be openable in full, program and host together (DIFF-25a): where neither can
-  open, the subject's mode is kept, because a report naming the editor that is
-  missing serves the user better than one naming a viewer they are no closer to
-  reaching. On the **tool** axis there is no substitution: `diff` runs revdiff
-  (CONFIG-15a), reported whether or not it is installed, and a revdiff that
-  cannot run stops the review (DIFF-48) rather than opening a viewer with no
-  verdict to give.
+  open. On the **mode** axis: where the default `diff` (CONFIG-15) cannot open
+  and the review is one drafted file with no prior version, it shall give way to
+  an `edit` review that can open, program and host together (DIFF-25a), since
+  the default is a choice nobody made and handing over a whole document is a
+  review of it; no other subject gives way, since a changeset or a revision has
+  nothing an editor can show in its place. Where neither can open, `diff` is
+  kept and its report names revdiff. A mode the caller asked for explicitly
+  shall be kept whether or not it can open, so its own report names the missing
+  piece, substituting one shape for another answering a different question than
+  the caller asked. On the **tool** axis there is no substitution: `diff` runs
+  revdiff (CONFIG-15a), reported whether or not it is installed, and a revdiff
+  that cannot run stops the review (DIFF-48) rather than opening a viewer with
+  no verdict to give.
 - **[DIFF-12]** If the dispatcher reports no parseable verdict — no
   `REVIEW_VERDICT` line, empty output, or output the consumer cannot read — then
   the system shall treat the review as `no-verdict`, halt the action the review
@@ -1525,9 +1605,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   format: `#` lines under git's own `# ---- >8 ----` line for a commit message,
   an HTML comment for markdown.
 - **[DIFF-13a]** The system shall name the `edit` buffer for the object under
-  review, by the reference its caller passes (`--name`: `<repo>#<number>`,
-  `<repo>!<iid>`, `<repo>@<version>`) and otherwise by the repo, the branch, and
-  the artifact, in a directory of its own, and shall
+  review as DIFF-43 names a drafted file, by the reference its caller passes
+  (`--name`: `<repo>#<number>`, `<repo>!<iid>`, `<repo>@<version>`) and the
+  artifact, in a directory of its own, and shall
   start an editor that shows paths relative to its working directory in that
   directory. The buffer's name is what an editor's title or status line shows,
   and a random temp path there says nothing about which review is open; a
@@ -1786,7 +1866,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   upgrade. Either way the probe shall report it unavailable with the same
   reason, and the consuming skill shall stop with that reason and publish
   nothing rather than take the fallback ladder (DIFF-20), since every `diff`
-  review needs revdiff and the fix is an install the user makes once. An older
+  review needs revdiff and the fix is an install the user makes once. A first
+  draft that gave way to `edit` (DIFF-11) is the exception: it is not a `diff`
+  review. An older
   revdiff ignores the setting without an error, so a review run on one would let
   the reviewer step past notes and finish believing they had read them all.
 - **[DIFF-49]** When a revdiff review closes with nothing of the reviewer's (no
@@ -1918,8 +2000,8 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   `editedFields`. The buffer shall name the status and revdiff, the viewer it
   switches to (CONFIG-15a). An
   edit review answers a draft that needs a small fix; a change the reviewer
-  wants made rather than makes is a note, and the mode the subject picked has
-  nowhere to leave one.
+  wants made rather than makes is a note, and `edit` has nowhere to leave
+  one.
 - **[DIFF-44]** Where an `edit` review opens in Helix or Vim, the system shall
   bind three chords for that review alone: `ZZ` to save and approve, writing the
   buffer whether or not it changed, `ZQ` to
@@ -1937,6 +2019,15 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   `approveIntent` true (CONFIRM-08).
   revdiff shows that review in a scratch repo, whose copy of the draft is
   removed when the review closes, so the edit has to be carried out before then.
+  The system shall run revdiff with the editor an `edit` review would open
+  (CONFIG-15a, DIFF-16) as its `EDITOR` and `VISUAL`, and the Review box of a
+  `--files` review shall name the key that opens the file in it, by the
+  editor's own name. Typing a change is the exception to noting it, taken one
+  file at a time, so it is a key in the review rather than a review of its own,
+  and it has to land in the editor the user configured rather than in
+  revdiff's fallback where the environment names none. A changeset's box leaves
+  the key out: its files are edited in the tree after the review, not during
+  it.
 - ~~**[DIFF-46]** Where a revdiff review carries a draft (a `--files` review, or a
   commit message) and an `edit` review could open, the system shall offer a
   third choice in the Review box that relaunches the review in the user's editor, named by
@@ -1958,11 +2049,17 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   name in the top edge and a blank line on either side, in three sections of
   keys, read from the viewer's own bindings: the previous and next change on
   one row, the arrows cueing the direction; then noting a line and a file, one
-  key to a row in a column; then being done, `q` (done), `ZZ` (done, approve),
+  key to a row in a column, and for a drafted file the key that opens it in
+  the editor (DIFF-45); then being done, `q` (done), `ZZ` (done, approve),
   and `ZQ` (done, reject) in the same column (DIFF-42); and last, how to dismiss
   the hints, which leaves the box holding the done rows. The box says only what
   the reviewer does in this step, never what follows it. The commit, the
-  caller's own details, and the body follow every instruction. A review
+  caller's own details, and the body follow every instruction. A review of a
+  commit shall be titled `Commit`, since the reviewer approves its changes and
+  its message together, with the message after the instructions under a
+  `Message` heading, whole, subject and body as it will be committed, so the
+  reviewer reads it as the message rather than as the review's own title with
+  prose after the box. A review
   round's read pass shall carry the same box in the table it writes, saying
   after the note keys that the reviewer need not write the fix and may ask a
   question in a note, its `ZZ` done with nothing to add and its `ZQ` stopping
@@ -2031,10 +2128,16 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-43]** Where the review tool shows a context file only beside a git
   diff, the system shall run a review of two files (`--files`) as a git diff in a
   scratch repository outside the user's checkout: the left side committed, the
-  right side written over it under the reviewed object's reference where the
-  caller passes one (DIFF-13a) and the right side's name otherwise, and the
-  repository removed when the review closes. The right side is a temp file, and
-  its random name says nothing about which issue or CR the reviewer is editing. The review then carries the same context file,
+  right side written over it under a name that says whose draft it is and what
+  it is (the reviewed object's reference where the caller passes one (DIFF-13a),
+  else the repo and branch, then the artifact the invoking skill drafts:
+  `<ref>.description.md`, `<repo>@<branch>.release-notes.md`; an issue goes by
+  its repo, never the branch it was asked from, and one with no prior version
+  is a `new-issue`: `<repo>.new-issue.md`, `<repo>#<number>.issue.md`), the
+  right side's name where neither is known, and the repository removed when the review
+  closes. The right side is a temp file, and its random name says nothing about
+  which issue or CR the reviewer is editing, nor that it is a description
+  rather than an issue body. The review then carries the same context file,
   keys, and Review box as any other (DIFF-36, DIFF-40, DIFF-42). A single drafted
   description, issue body, or release notes is what the reviewer sends out under
   their name, so it needs what approving does stated as much as a changeset does.
@@ -2104,20 +2207,18 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   value into the 1–100 band, saying so once, rather than refusing to draft. The
   defaults shall descend along the lifecycle — issue, commit, CR, release — as
   each step widens the artifact's audience.
-- **[CONFIG-15]** The system shall take a review's mode from its subject and
-  shall offer no configuration key for it: `edit` where the subject is a single
-  file with no prior version to compare against, `diff` everywhere else. Which
-  shape fits is a property of the review rather than a preference — the question
-  is whether it has a diff to show. Text against a blank left side marks every
-  line as added and asks the reviewer to comment their way to a rewrite of a
-  document an editor could have handed them, while real hunks — a left side with
-  text in it, or a git range, which names a base by construction — are what
-  per-hunk annotation is for. A key would only let a user ask for the shape that
-  does not fit, and the shape the subject picked is still not a guarantee that it
-  can open (DIFF-11). The subject rather than the invoking skill decides it, so
-  one skill's review lands in whichever shape fits the review it is actually
-  opening: a first draft and a revision of the same artifact are different
-  subjects.
+- **[CONFIG-15]** The system shall open every review in `diff` mode, a single
+  file with no prior version included, and shall offer no configuration key for
+  the mode. Reading a draft and noting what to change, for the agent to make the
+  edit, is the rule; typing the change by hand is the exception, taken one file
+  at a time with the editor key inside the review (DIFF-45) rather than as a
+  review of its own. A first draft shown against a blank left side reads as the
+  document with every line added, which is the whole document in front of the
+  reviewer with the same notes, Review box, and replies every other review has;
+  an `edit` review has nowhere to leave a note, so a draft that needs a change
+  described rather than typed came back through `ZD` (DIFF-39) to the viewer
+  anyway. A key would only let a user ask for a shape that drops those, and
+  `diff` is still not a guarantee that a review can open (DIFF-11).
 - **[CONFIG-15a]** The system shall make the editor that runs `edit` mode
   configurable: `anchor.edit.tool` names it, ranking above git's own chain
   (DIFF-16) as the narrower statement. The system shall run every `diff` review
@@ -2283,9 +2384,11 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   judgment, the system shall announce it from that script, so a run whose skill
   does not reach the end still announces what it did. `cr.updated` is the
   exception: it describes a whole `/anchor:prepare-review` phase (the description
-  write, labels, milestone), so the skill announces it once that phase ends.
-- **[EVENTS-08]** A `/anchor:prepare-review` run shall announce `cr.created` or
-  `cr.updated` and never both.
+  write, labels, milestone), so the skill announces it once that phase ends. The
+  ordering dependency is the exception to that (EVENTS-20).
+- **[EVENTS-08]** For the description, labels, and milestone it sets, a
+  `/anchor:prepare-review` run shall announce `cr.created` or `cr.updated` and
+  never both.
 - **[EVENTS-09]** The system shall announce `commit.pushed` after the push
   rather than after the commit, and shall carry a commit web address naming the
   project as well as the sha, left empty where `origin` is not a forge it can
@@ -2322,6 +2425,14 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   It shall not announce a state it has already announced, and shall treat
   neither "no pipeline yet" nor a failed forge read as a state. A one-shot read
   shall announce nothing.
+- **[EVENTS-20]** When the system sets a CR's ordering dependency on the forge,
+  it shall announce `cr.updated` for that CR from the script that sets it, once
+  per run however many predecessors it linked, including on a CR the same run
+  opened and announced as `cr.created`. A subscriber that read the CR on
+  `cr.created` read it before the dependency existed. Where no link was set
+  (one already existed, the forge refused it or has no API for it, the call
+  failed, or the forge is GitHub, which has no dependency between pull
+  requests), it shall announce nothing for the dependency.
 
 ### RULE — Ambient rules
 
@@ -2365,6 +2476,18 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   that do either — routed to `/anchor:prepare-review`, whatever state the
   working tree is in. A CR's title, labels, milestone, base, reviewers, and draft flag stay
   editable directly. The remaining mutations are #142.
+- **[RULE-06a]** When a Bash call is about to cut a branch from the local
+  default branch (`git checkout -b`/`-B`, `git switch -c`/`-C`, or
+  `git branch <name>`, naming the default branch as the start point or starting
+  from HEAD while on it), the system shall fetch origin and, where the local
+  default branch is behind origin's, deny the call through the same `PreToolUse`
+  hook with a reason that opens `[anchor:route-branch]`, says how far behind it
+  is, and names the `stack.sh new` call that cuts the branch after catching up
+  (STACK-03a). A cut from a current default branch, from `origin/<default>`
+  (fresh once the hook has fetched), or from any other branch shall pass, as
+  shall a cut from a default branch holding commits origin lacks (work being
+  moved off it, as PREPARE-02b does), a command that pulls before it cuts, a branch name or start point the
+  shell has yet to expand, and a call whose fetch fails.
 
 ### UX — Interaction discipline
 

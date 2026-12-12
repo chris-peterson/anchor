@@ -165,6 +165,31 @@ expect CLEANUP incomplete "unmerged local commit"
 git -C "$repo" show-ref --verify --quiet refs/heads/feature || fail "forced a delete -d refused"
 ok "github: a branch -d refuses on a merge commit is kept and reported"
 
+# --- A linked worktree whose target another worktree holds ---------------------
+# git checks a branch out in one worktree at a time, so the cleanup can't put
+# this one on main. It goes onto origin/main detached, and the worktree holding
+# main is left where it was: it may hold someone else's work in progress.
+setup github.com
+seed=$(git -C "$repo" rev-parse main)
+rm -rf "$work/main-wt"
+git -C "$repo" worktree add --quiet "$work/main-wt" main
+run --cr 128 --sha "$head" --method merge
+[[ "$status" == 0 ]] || fail "merge exited $status: $out"
+expect CLEANUP ok "cleanup beside a worktree holding main"
+[[ "$(cd "$(val TARGET_HELD_BY)" && pwd -P)" == "$(cd "$work/main-wt" && pwd -P)" ]] \
+  || fail "TARGET_HELD_BY should name the worktree holding main"$'\n'"$out"
+[[ "$(git -C "$repo" rev-parse --abbrev-ref HEAD)" == HEAD ]] || fail "checkout should be detached"
+[[ "$(git -C "$repo" rev-parse HEAD)" == "$head" ]] || fail "checkout not on the merged result"
+! git -C "$repo" show-ref --verify --quiet refs/heads/feature || fail "feature branch left behind"
+[[ "$(git -C "$work/main-wt" rev-parse HEAD)" == "$seed" ]] || fail "moved the other worktree's main"
+git -C "$repo" worktree remove --force "$work/main-wt"
+ok "a linked worktree goes onto origin/main detached when another worktree holds main"
+
+setup github.com
+run --cr 128 --sha "$head" --method merge
+! grep -q '^TARGET_HELD_BY=' <<<"$out" || fail "TARGET_HELD_BY with no other worktree"$'\n'"$out"
+ok "a checkout no other worktree contends with reports no holder"
+
 # --- GitLab -------------------------------------------------------------------
 setup gitlab.example.com
 run --cr 42 --sha "$head" --method ff
