@@ -326,6 +326,16 @@ It merges guarded on the head SHA, deletes the source branch on the forge, reads
 back what landed, announces `cr.merged`, checks out and pulls the target, and
 deletes the merged local branch.
 
+**A protected source branch survives the merge, so it needs no question.**
+Neither forge deletes a branch it protects. GitLab ignores the MR's *delete
+source branch* setting and the merge's `--remove-source-branch` for one. GitHub
+refuses the delete wherever a protection rule or ruleset restricts deletions:
+the repo's *automatically delete head branches* skips it, and `gh pr merge
+--delete-branch` succeeds with the branch still in place. A long-lived branch
+merging into the default one, such as a version branch like `11.0`, comes
+through intact on both. Don't stop before the merge to ask whether to keep it,
+or reach past the script to merge another way to protect it.
+
 - **Exit 70 with `MERGE_AUTH=1`** — surface it and ask the user to refresh
   credentials. Don't retry or fall back.
 - **Exit 70 otherwise** — the forge refused the merge, usually because a gate
@@ -336,6 +346,10 @@ deletes the merged local branch.
   out, so this checkout went onto `origin/<TARGET_BRANCH>`, detached, and that
   worktree's branch wasn't moved. Name the path in the result line: pulling there
   is its owner's step.
+- **`SOURCE_KEPT=<branch>`** — the source branch is still on origin because
+  the forge protects it, so its local copy was kept too. That's the expected
+  result for a protected branch, not a cleanup failure: say in the result line
+  that `<branch>` was kept as protected.
 - **`CLEANUP=incomplete`** — the merge landed but the local tidy-up stopped;
   `CLEANUP_DETAIL` says where. Surface it in the result line. Don't force a branch
   delete `git branch -d` refused: it means the local branch holds commits the
@@ -365,8 +379,9 @@ pipeline report lands when the watch settles.
 ## Step 5: Report
 
 One line: `Merged <CR_REF> into <TARGET_BRANCH> (<method>) — <MERGE_SHA short>`,
-with `CR_URL`. Add `CLEANUP_DETAIL` only when `CLEANUP=incomplete`, and the
-`TARGET_HELD_BY` path when it's set. Nothing more —
+with `CR_URL`. Add `CLEANUP_DETAIL` only when `CLEANUP=incomplete`, the
+`TARGET_HELD_BY` path when it's set, and `<branch> kept (protected)` when
+`SOURCE_KEPT` is set. Nothing more —
 the merge is the outcome, not a status report.
 
 Where the repo has something to publish, close with `/anchor:release` as the next

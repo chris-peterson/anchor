@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`/anchor:merge` expects a protected source branch to survive.** Neither forge deletes a protected branch, whatever the merge asks for: GitLab ignores the MR's *delete source branch* setting, and GitHub refuses the delete where a protection rule or ruleset restricts deletions. Merging a long-lived branch such as a version branch like `11.0` into `main` leaves it in place. `/anchor:merge` treated that branch as one it was about to delete, which made merging one look risky enough to stop and ask, and the local copy of a branch that still existed on the forge was deleted. It now merges without asking, keeps the local branch when the forge keeps the remote one, and says in its result that the branch was kept because it's protected.
+
 ## 2.3.0
 
 ### Added

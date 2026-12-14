@@ -49,6 +49,20 @@ Every Partial row is tracked in #179, and the SANITIZE rows in #153.
 
 ## Audit history
 
+### 2026-12-14 — A protected source branch survives the merge (MERGE-13)
+
+STATUS.md updated: no IDs added or retired; MERGE-13 amended, still Covered.
+Merging GitLab MR dotnet/builder!53, whose source is the protected `11.0`
+version branch, stopped to ask whether the merge would delete it, though GitLab
+never deletes a protected branch whatever `--remove-source-branch` or the MR's
+setting says. GitHub refuses the delete as well, and `gh pr merge
+--delete-branch` reads that 422 as already deleted, after removing the local
+branch. A source branch still on origin after the merge now keeps its local
+copy, restored from origin where gh removed it, and is reported as
+`SOURCE_KEPT`, and the skill says a protected
+source is no reason to ask — `scripts/merge.sh` (cleanup), `skills/merge/SKILL.md`
+Steps 3 and 5, `tests/merge.test.sh`. Only MERGE-13 was read against the source.
+
 ### 2026-12-11 — Merge cleanup in a linked worktree (MERGE-15)
 
 STATUS.md updated: no IDs added or retired; MERGE-15 amended, still Covered.

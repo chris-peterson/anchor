@@ -22,6 +22,10 @@
 #   TARGET_HELD_BY=<path>       another worktree has the target branch checked
 #                               out, so this one was left on origin/<target>,
 #                               detached, and that worktree's branch wasn't moved
+#   SOURCE_KEPT=<branch>        the source branch is still on origin after the
+#                               merge, because the forge protects it (neither
+#                               forge deletes a protected branch), so the local
+#                               branch was kept as well
 #
 # A cleanup step that fails does not undo the merge, so it is reported through
 # CLEANUP / CLEANUP_DETAIL and the script still exits 0.
@@ -133,7 +137,22 @@ anchor_checkout_target "$target" || incomplete "$ANCHOR_TARGET_ERROR"
 [[ -z "$ANCHOR_TARGET_HELD_BY" ]] || echo "TARGET_HELD_BY=$ANCHOR_TARGET_HELD_BY"
 
 [[ -n "$source" ]] || source="$source_branch"
-if git show-ref --verify --quiet "refs/heads/$source"; then
+# A forge never deletes a branch it protects, whatever the merge asked for, so
+# a long-lived source such as a version branch like 11.0 outlives the merge.
+# GitLab ignores --remove-source-branch (and the MR's own setting) for one.
+# GitHub refuses the delete with a 422, which `gh pr merge --delete-branch`
+# reads as "already deleted", after it has already deleted the local branch.
+# A source branch still on origin after the merge is that branch, so its local
+# copy is kept, put back from origin where gh removed it, and SOURCE_KEPT says
+# why it outlived the merge.
+if git ls-remote --exit-code --heads origin "$source" >/dev/null 2>&1; then
+  if ! git show-ref --verify --quiet "refs/heads/$source"; then
+    err=$(git fetch --quiet origin "+refs/heads/$source:refs/remotes/origin/$source" 2>&1 \
+      && git branch --quiet --track "$source" "origin/$source" 2>&1) \
+      || incomplete "could not restore the local $source the forge kept: $err"
+  fi
+  echo "SOURCE_KEPT=$source"
+elif git show-ref --verify --quiet "refs/heads/$source"; then
   if ! err=$(git branch -d "$source" 2>&1); then
     # A squash or a rebase lands the branch's work under new SHAs, so -d can't
     # see it in the target. The forge has just confirmed the merge, which is

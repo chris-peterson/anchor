@@ -1119,7 +1119,14 @@ step after `prepare-review` opens the CR and `resolve-feedback` clears its threa
   merging through `AskUserQuestion`, without offering a method menu, and shall
   squash only where the forge is configured to.
 - **[MERGE-13]** When merging, the system shall use the forge CLI, delete the source
-  branch, and guard the merge on the CR head SHA.
+  branch, and guard the merge on the CR head SHA. A forge never deletes a branch
+  it protects (GitLab ignores both the MR's setting and `--remove-source-branch`
+  for one; GitHub refuses the delete, which `gh pr merge --delete-branch` reports
+  as success after deleting the local branch), so where the source branch is
+  still on origin after the merge, the system shall keep its local copy,
+  restoring it from origin where the CLI removed it, report it kept, and not
+  count it as a cleanup failure. A protected source branch is never a reason to stop or ask
+  before the merge.
 - **[MERGE-14]** If a forge write fails with an auth error, then the system shall
   surface it and ask the user to refresh credentials rather than retry or fall back.
 - **[MERGE-15]** After a successful merge, the system shall return the local checkout
