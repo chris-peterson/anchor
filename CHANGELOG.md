@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Assigning an open change request to a teammate asks for their review.** Asked to assign an open PR or MR to a teammate, the session requested their review, then hedged that it had guessed and offered to make them the assignee instead. You own the change, and the teammate you name is being asked to look at it, so anchor now treats "assign" on an open change request as a review request, in `/anchor:ready`, at the end of `/anchor:review`, and in any session: the teammate is added as a reviewer, you stay the assignee, and the result says so without a follow-up question. To change the assignee, say *reassign*. Assigning a change request or issue while it's being created still sets its assignee.
+
 ### Fixed
 
 - **A reply round answers a note on a file the round reverted.** When the answer to a commit review's note was to revert the file, the reply round stopped with an error: the reverted file has nothing left to stage, so it can't be in the review's path list, and `review-reply.sh` placed replies only within that list. The reply now goes in the review's context file, marked as reverted since your review.

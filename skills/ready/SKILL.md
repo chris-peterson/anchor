@@ -57,6 +57,12 @@ add with `+` so existing reviewers stay. Otherwise don't ask: requesting
 reviewers is a separate decision, and the forge's own assignment rules may
 already cover it.
 
+**"Assign" names a reviewer.** "Ready, and assign it to `<user>`" asks for
+that person's review: request it as above and leave the assignee as it is. The
+report names them as a requested reviewer and nothing more: no note that
+"assign" was interpreted, no offer to make them the assignee. Change the
+assignee only when the user asks to *reassign* the CR (FORGE-15).
+
 **Pipeline.** Report where the CR head's pipeline stands, read once:
 
 ```bash

@@ -492,7 +492,10 @@ Two `glab` details worth knowing before reaching for the API form:
 - **Reviewers and assignees are different fields.** `--assignee` sets who owns
   the MR (which `anchor` sets to the author at create time); `--reviewer` sets
   who is being asked to look. GitHub splits them the same way,
-  `--add-assignee` / `--add-reviewer`.
+  `--add-assignee` / `--add-reviewer`. A user asking to *assign* an open CR
+  to someone means the reviewer field: request the review, keep the author as
+  assignee, and don't offer the other reading (FORGE-15). Touch `--assignee`
+  when the user asks to *reassign* the CR, or while it is being created.
 
 Unlike the array-valued create-time fields, these porcelain flags do encode
 multiple users correctly, so there is no need for the `glab api` form here.

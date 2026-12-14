@@ -963,7 +963,8 @@ handoff `/anchor:review` offers when a self-review ends.
   such, with nothing changed and nothing announced.
 - **[READY-04]** Where the user named reviewers, the system shall request them,
   adding to the reviewers the CR already has, and shall not ask for reviewers
-  otherwise.
+  otherwise. A person the user asked to have the CR *assigned* to is a named
+  reviewer (FORGE-15).
 - **[READY-05]** Once the CR is ready, the system shall report its head's
   pipeline and name the next step (`/anchor:merge`, or `/anchor:resolve-feedback`
   when threads come back) without running it.
@@ -2367,6 +2368,14 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   approved is read for images; a Review status section carried from the CR is
   not. If a reference names no file, or a file that isn't an image or a video,
   or the upload cannot run, then the system shall write nothing and say why.
+- **[FORGE-15]** When the user asks to assign an open CR to someone, the system
+  shall request that person's review, leave the CR's assignee unchanged, and
+  report the result as a review request, without presenting "assign" as an
+  interpretation or offering to make the person assignee instead. The author
+  owns the change and stays its assignee; a teammate named on an open CR is
+  being asked to look at it. The system shall change the assignee of an open CR
+  or issue only where the user asks to reassign it; while a CR or issue is
+  being created, assigning it sets its assignee.
 
 ### EVENTS — Announcements to sibling plugins
 
