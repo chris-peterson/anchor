@@ -34,6 +34,10 @@
 # file with no diff in full, so placing the reply there would put the whole file
 # back in front of the reviewer to show them one answer.
 #
+# So is a reply in a file the round reverted: the reviewer saw it changed, and it
+# now stands as it does at HEAD, so the next review's --path list can't name it
+# and there is no diff to put the reply on.
+#
 # Output is KEY=value lines. Every reply that can't be placed prints its own
 # REPLY_ERROR=<message>, and the script exits 65 having written nothing.
 
@@ -94,6 +98,14 @@ anchor_items_changed_lines "$root" "$reviewed" "$now" "${specs[@]+"${specs[@]}"}
 # Where line <n> of <file> as the reviewer saw it stands now.
 follow_line() { anchor_items_follow_line "$root" "$reviewed" "$now" "$1" "$2"; }
 
+# Whether <file> was in the change the reviewer saw and has since gone back to
+# what HEAD holds, in the index and the working tree alike.
+reviewed_base=$(git rev-parse -q --verify "$reviewed^" || git hash-object -t tree /dev/null)
+reverted_since_review() {
+  local spec=":(top,literal)$1"
+  ! git diff --quiet "$reviewed_base" "$reviewed" -- "$spec" && [[ -z "$(git status --porcelain -- "$spec")" ]]
+}
+
 rows=$(jq -r --slurpfile c "$comments" '
   .replies[] as $r | ($c[0][$r.comment - 1]) as $cm
   | if (($r.sites // []) | length) > 0 then
@@ -114,6 +126,10 @@ errors=()
 while IFS=$'\x1f' read -r cid k file line side kind start; do
   [[ -n "$cid" ]] || continue
   if ! anchor_items_in_scope "$file" "${paths[@]+"${paths[@]}"}"; then
+    if reverted_since_review "$file"; then
+      jq -nc --argjson id "$cid" --arg w "$file" '{id:$id, where:$w, excerpt:null, reverted:true}' >> "$quoted"
+      continue
+    fi
     errors+=("comment $cid: $file is not one of the paths under review"); continue
   fi
   if [[ "$side" != old ]] && ! git cat-file -e "$now:$file" 2>/dev/null; then
@@ -220,7 +236,8 @@ jq -r --slurpfile n "$state/notes.json" --slurpfile c "$comments" --slurpfile q 
       ($off[] | . as $x
         | ([$q[] | select(.id == $x.comment)] | first) as $qx
         | "## Reply #\($o[$x.comment | tostring])", "", ($x.status | outcome),
-          (if $qx then "`\($qx.where)`, unchanged since your review:" else empty end),
+          (if $qx.reverted then "`\($qx.where)`, reverted since your review:"
+           elif $qx then "`\($qx.where)`, unchanged since your review:" else empty end),
           (if $qx.excerpt then ($qx.excerpt | rtrimstr("\n")) else empty end),
           (if $x.status == "answered" then "❓ " else "You asked: " end) + $c[0][$x.comment - 1].body, "", $x.reply)
     end

@@ -211,11 +211,13 @@ to find yours. Once the fixes are in and the tests pass:
    whole changeset is answered in the `(context).md` table. Placement follows
    "Put each note where the reader is already looking", above.
 2. **Seed it** with the `--path` list the review will get:
-   `review-reply.sh --state <REVIEW_STATE> --replies <file> --path <p>...`. A
+   `review-reply.sh --state <REVIEW_STATE> --replies <file> --path <p>...`.
+   Leave out a file the round reverted: it has no change left to stage, and
+   the reply to a note on it is written out in `(context).md`. A
    `REPLY_ERROR` line names a comment with no reply, or a site revdiff can't
    show; fix the file and seed again.
 3. **Re-open the review with `--reply <REVIEW_STATE>` added**, its
-   `--message-file` and `--path` list unchanged. Post the `answered` replies
+   `--message-file` and the `--path` list you seeded with. Post the `answered` replies
    again in the message that launches it, above the manifest, under
    **Answers**, numbered as the reply table numbers them, each question after ❓
    with its answer under it. You gave them when the
