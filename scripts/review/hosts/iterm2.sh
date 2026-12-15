@@ -105,9 +105,19 @@ review_host_run() {
   # background would need a profile to carry it, where this needs nothing. A name
   # that already carries 👀 is copied as it is: a subscriber to the review's
   # `attention.requested` (DIFF-47) drew it there before the split opened, in the
-  # place its own label format puts it. The copy is attempted, not required: the
-  # pane is already running the review by the time it happens, and an error
-  # there would be reported as a split that never opened.
+  # place its own label format puts it.
+  #
+  # A profile that shows rich tab content draws the tab from lines that read
+  # user variables, not from the name, so the name alone leaves that tab blank.
+  # beacon's rich lines read `beacon_label` (falling back to the shell's
+  # `beacon_title`) and `beacon_task_line`, so those are copied too, the label
+  # led by 👀 on the same terms as the name. They are named here because
+  # AppleScript cannot list a session's variables; a caller that never set them
+  # gets none, so a variable a rich line tests for being unset stays unset.
+  #
+  # Every copy is attempted, not required: the pane is already running the
+  # review by the time it happens, and an error there would be reported as a
+  # split that never opened.
   pane=$(osascript - "${ITERM_SESSION_ID##*:}" "$(iterm2_pane_command "$launch" "$sentinel")" <<'APPLESCRIPT' 2>&1
 on run argv
     set targetId to item 1 of argv
@@ -118,6 +128,15 @@ on run argv
                 repeat with s in sessions of t
                     if id of s is targetId then
                         set paneName to name of s
+                        set paneLabel to missing value
+                        set paneTaskLine to missing value
+                        try
+                            tell s
+                                set paneLabel to variable named "user.beacon_label"
+                                if paneLabel is missing value or paneLabel is "" then set paneLabel to variable named "user.beacon_title"
+                                set paneTaskLine to variable named "user.beacon_task_line"
+                            end tell
+                        end try
                         tell s
                             if (columns of s) >= 160 and (columns of s) > ((rows of s) * 2) then
                                 set newSession to split vertically with same profile command cmd
@@ -130,6 +149,15 @@ on run argv
                                 set name of newSession to paneName
                             else
                                 set name of newSession to "👀 " & paneName
+                            end if
+                        end try
+                        try
+                            if paneLabel is not missing value and paneLabel is not "" then
+                                if paneLabel does not contain "👀" then set paneLabel to "👀 " & paneLabel
+                                tell newSession to set variable named "user.beacon_label" to paneLabel
+                            end if
+                            if paneTaskLine is not missing value then
+                                tell newSession to set variable named "user.beacon_task_line" to paneTaskLine
                             end if
                         end try
                         select newSession
