@@ -287,14 +287,16 @@ emit_review() {
       verdict=changes-requested approve_intent=true
     fi
   fi
-  # A draft the reviewer changed in the tool goes back for approval as changed,
-  # since approving it in the tool was approving the text before the edit was
-  # read back (CONFIRM-08).
+  # A draft the reviewer changed in the tool is written over the draft, and the
+  # tool showed them the edit before they closed it (DIFF-45). An approval
+  # covers the text they left, and an edit with no note and no choice is that
+  # approval too, which the pane didn't ask about (diff_tool_untouched). A note
+  # still sends it back, and a reject still rejects.
   local edited='[]'
   ! declare -F diff_tool_edited >/dev/null || edited=$(diff_tool_edited)
-  if [[ "$edited" != '[]' && "$verdict" == approved ]]; then
-    echo "review-diff.sh: the draft was edited in $review_tool, so it comes back for approval as edited" >&2
-    verdict=changes-requested approve_intent=true
+  if [[ "$edited" != '[]' && "$verdict" == undecided && "$(jq 'length' <<<"$answered")" -eq 0 ]]; then
+    echo "review-diff.sh: the draft was edited in $review_tool and nothing else was left, so the edit is approved" >&2
+    verdict=approved
   fi
   # The agent's own notes (a reply, or what it said about its changes) come back
   # among the reviewer's, as the notes preloaded: only an edited or a new one is

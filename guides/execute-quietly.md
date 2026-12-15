@@ -110,15 +110,16 @@ buffer the reviewer saves *is* the artifact.
 
 The probe reports where the tool came from in `REVIEW_TOOL_SOURCE`. `default`
 means anchor picked it rather than the user, and the tool itself is the last
-place that would ever mention it. The mode has no key (every review is `diff`), so
+place that would ever mention it. The mode's one key,
+`anchor.draft.mode`, is only ever the user's own choice (`REVIEW_MODE_SOURCE=config`), so
 `REVIEW_MODE_SOURCE` never calls for this line. Add one line under the table naming the key, and the value that
 would have produced what they're looking at:
 
 > Editor picked by anchor — `git config anchor.edit.tool <editor>` chooses it.
 
-The mode has no key to name, so the hint is only ever about the editor: where
-the shape anchor picked isn't the one wanted, the fix is the subject, not a
-setting. A `diff` review reports `REVIEW_TOOL_SOURCE=required`, since every one
+The hint is only ever about the editor: past a first draft's
+`anchor.draft.mode`, where the shape anchor picked isn't the one wanted, the fix
+is the subject, not a setting. A `diff` review reports `REVIEW_TOOL_SOURCE=required`, since every one
 runs revdiff and no key chooses it, so it gets no hint.
 
 Only for the half anchor picked; a choice the user typed needs no hint, which is

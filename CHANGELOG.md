@@ -2,12 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- **A first draft can open in your editor.** Since 2.3.0 every review opens in revdiff, a new issue body or a CR's first description included. If you'd rather write a first draft than leave notes on one, `git config --global anchor.draft.mode edit` opens any draft with no prior version in your editor, where what you save is the draft and `ZZ` approves it. Revisions and changesets still open in revdiff.
+
 ### Changed
 
 - **Assigning an open change request to a teammate asks for their review.** Asked to assign an open PR or MR to a teammate, the session requested their review, then hedged that it had guessed and offered to make them the assignee instead. You own the change, and the teammate you name is being asked to look at it, so anchor now treats "assign" on an open change request as a review request, in `/anchor:ready`, at the end of `/anchor:review`, and in any session: the teammate is added as a reviewer, you stay the assignee, and the result says so without a follow-up question. To change the assignee, say *reassign*. Assigning a change request or issue while it's being created still sets its assignee.
 
+- **An edit with `e` in revdiff approves the draft.** Editing a draft with `e` and approving it brought the draft back for a second review, and quitting after the edit asked whether to approve. You read your edit in revdiff before closing it, so an edit with no note beside it now approves the edited text, whether you choose approve or just quit. An edit with a note still comes back for the note, and reject still rejects.
+
 ### Fixed
 
+- **revdiff shows a draft as you left it after `e`.** After editing a description, issue body, or release notes with `e`, revdiff kept showing the text from before your edit until you reloaded with `R`, so the review appeared to drop the change even though anchor kept it. revdiff now shows the edited text when the editor closes.
 - **A reply round answers a note on a file the round reverted.** When the answer to a commit review's note was to revert the file, the reply round stopped with an error: the reverted file has nothing left to stage, so it can't be in the review's path list, and `review-reply.sh` placed replies only within that list. The reply now goes in the review's context file, marked as reverted since your review.
 - **`/anchor:backlog` reports only what it finds.** The survey could open with a line such as *"None is overdue, idle or stale, and the code doesn't already do what any of them asks"*, a list of checks that came up empty that read as if it were a finding. It now opens with the scope alone.
 - **`/anchor:merge` expects a protected source branch to survive.** Neither forge deletes a protected branch, whatever the merge asks for: GitLab ignores the MR's *delete source branch* setting, and GitHub refuses the delete where a protection rule or ruleset restricts deletions. Merging a long-lived branch such as a version branch like `11.0` into `main` leaves it in place. `/anchor:merge` treated that branch as one it was about to delete, which made merging one look risky enough to stop and ask, and the local copy of a branch that still existed on the forge was deleted. It now merges without asking, keeps the local branch when the forge keeps the remote one, and says in its result that the branch was kept because it's protected.

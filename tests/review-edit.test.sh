@@ -647,9 +647,9 @@ ok "mode: the superseded anchor.reviewBackend key does nothing, and says so"
 unset EDITOR_BUFFER_CAPTURE
 
 # ====================== the default mode (CONFIG-15) =======================
-# Every review is `diff`, and there is no key that says otherwise — only
-# whether revdiff can actually open, and where it can't, whether a first
-# draft's editor can stand in.
+# Every review is `diff` unless anchor.draft.mode sends a first draft to `edit`
+# (CONFIG-15c) — beyond that, only whether revdiff can actually open, and where
+# it can't, whether a first draft's editor can stand in.
 cat > "$bin/revdiff" <<'EOF'
 #!/usr/bin/env bash
 [ "${1:-}" != --version ] || { echo "version: ${REVDIFF_STUB_VERSION:-v1.14.0}"; exit 0; }
@@ -678,6 +678,42 @@ for skill in commit review; do
   [ "$(key_of REVIEW_MODE "$o")" = diff ] || fail "a git range names a base, so it should default to diff mode"
 done
 ok "default: a git range opens the diff viewer with nothing configured"
+
+# anchor.draft.mode routes a first draft, one file with no prior version, to
+# `edit`. A revision and a changeset have a prior version to read the change
+# against, so they stay `diff` whatever the key says.
+draft_probe() {
+  ( cd "$repo" && PATH="$bin:/usr/bin:/bin" ANCHOR_EDITOR_LAUNCHER="$bin/stub-editor.sh" \
+    ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh" bash "$dispatch" --probe "$@" </dev/null )
+}
+git -C "$repo" config anchor.draft.mode edit
+for left in "$nothing" "$blank"; do
+  o=$(draft_probe --skill issue --files "$left" "$draft")
+  [ "$(key_of REVIEW_MODE "$o")" = edit ] || fail "anchor.draft.mode=edit should open a first draft in edit: $o"
+  [ "$(key_of REVIEW_MODE_SOURCE "$o")" = config ] || fail "the mode came from the key: $o"
+  [ "$(key_of REVIEW_AVAILABLE "$o")" = 1 ] || fail "the editor can open: $o"
+done
+o=$(draft_probe --skill prepare-review --files "$prior" "$draft")
+[ "$(key_of REVIEW_MODE "$o")" = diff ] || fail "a revision stays diff under anchor.draft.mode=edit: $o"
+[ "$(key_of REVIEW_MODE_SOURCE "$o")" = subject ] || fail "the key doesn't reach a revision: $o"
+o=$(draft_probe --skill commit)
+[ "$(key_of REVIEW_MODE "$o")" = diff ] || fail "a changeset stays diff under anchor.draft.mode=edit: $o"
+o=$(draft_probe --skill issue --mode diff --files "$nothing" "$draft")
+[ "$(key_of REVIEW_MODE "$o")" = diff ] || fail "--mode still overrides the key: $o"
+git -C "$repo" config anchor.draft.mode diff
+o=$(draft_probe --skill issue --files "$nothing" "$draft")
+[ "$(key_of REVIEW_MODE "$o")" = diff ] || fail "anchor.draft.mode=diff keeps a first draft in revdiff: $o"
+git -C "$repo" config anchor.draft.mode Edit
+o=$(draft_probe --skill issue --files "$nothing" "$draft")
+[ "$(key_of REVIEW_MODE "$o")" = edit ] || fail "the value is read case-insensitively: $o"
+git -C "$repo" config anchor.draft.mode sideways
+o=$( cd "$repo" && PATH="$bin:/usr/bin:/bin" ANCHOR_EDITOR_LAUNCHER="$bin/stub-editor.sh" \
+     ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh" \
+     bash "$dispatch" --probe --skill issue --files "$nothing" "$draft" 2>"$work/draft-mode.err" </dev/null )
+[ "$(key_of REVIEW_MODE "$o")" = diff ] || fail "an unknown value keeps the default: $o"
+grep -qF "anchor.draft.mode ('sideways')" "$work/draft-mode.err" || fail "an unknown value is named on stderr: $(cat "$work/draft-mode.err")"
+git -C "$repo" config --unset anchor.draft.mode
+ok "anchor.draft.mode: a first draft opens in edit when set, and nothing else moves"
 
 # Where revdiff can't open, a lone first draft gives way to an editor that can
 # (DIFF-11): handing over the whole document is a review of it, where a

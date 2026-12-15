@@ -645,17 +645,48 @@ rc=0; run --mode diff --files "$work/current.md" "$work/draft.md" --name 'group/
 unset REVDIFF_TREE_CAPTURE REVDIFF_ARGS_FILE
 ok "revdiff: --name names a --files review's file for the object it edits"
 
-# `e` in revdiff edits the draft's copy in the scratch repo. The edit is written
-# over the draft, and accepting it brings it back for approval as edited.
+# A drafted file is the working tree's change in the scratch repo, not a staged
+# one under a ref: revdiff reloads a file `e` edited only in a working-tree
+# review, so under `HEAD` the reviewer saw the text from before their edit.
+export REVDIFF_TREE_CAPTURE="$cap" REVDIFF_ARGS_FILE="$work/files.args"
+REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT=""
+run --skill issue --mode diff --files "$work/none.md" "$work/draft.md" >/dev/null
+! grep -qxE -- 'HEAD|--staged' "$work/files.args" || fail "a draft should be a working-tree review, not one under a ref: $(cat "$work/files.args")"
+grep -qxF ' A repo.new-issue.md' "$cap.status" || fail "a first draft is an unstaged addition: $(cat "$cap.status")"
+run --skill issue --mode diff --files "$work/current.md" "$work/draft.md" >/dev/null
+! grep -qxE -- 'HEAD|--staged' "$work/files.args" || fail "a revision should be a working-tree review: $(cat "$work/files.args")"
+grep -qxF ' M repo.issue.md' "$cap.status" || fail "a revision is an unstaged modification: $(cat "$cap.status")"
+unset REVDIFF_TREE_CAPTURE REVDIFF_ARGS_FILE
+ok "revdiff: a draft is a working-tree review, so revdiff shows it as e left it"
+
+# `e` in revdiff edits the draft's copy in the scratch repo, and the edit is
+# written over the draft. The reviewer read the edit in the review before
+# closing it, so an edit with no other note is an approval of the edited text,
+# whether they chose approve or just quit.
 printf 'the draft\n' > "$work/edit-draft.md"
 REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT=""
 o=$(REVDIFF_STUB_EDIT='the draft, edited' run --skill issue --mode diff --files "$work/current.md" "$work/edit-draft.md" 2>/dev/null); j=$(json_of "$o")
-[ "$(jq -r .verdict <<<"$j")" = changes-requested ] || fail "an edited draft should come back for approval: $j"
+[ "$(jq -r '"\(.verdict) \(.approveIntent)"' <<<"$j")" = "approved false" ] || fail "an edit approved with nothing else is approved: $j"
 [ "$(jq -r '.editedFields[0] | "\(.target) \(.edited)"' <<<"$j")" = "issue the draft, edited" ] || fail "the edit should ride in editedFields: $j"
 [ "$(cat "$work/edit-draft.md")" = "the draft, edited" ] || fail "the edit should be written over the draft: $(cat "$work/edit-draft.md")"
+printf 'the draft\n' > "$work/edit-draft.md"
+# The pane is primed to reject, so only a question it never asked approves.
+o=$(REVDIFF_STUB_CHOOSE="" REVDIFF_STUB_KEYS=Q REVDIFF_STUB_EDIT='edited, then quit' run --skill issue --mode diff --files "$work/current.md" "$work/edit-draft.md" 2>/dev/null); j=$(json_of "$o")
+[ "$(jq -r '"\(.verdict) \(.raw.exitCode)"' <<<"$j")" = "approved 0" ] || fail "an edit and a quit, nothing chosen, is approved without asking: $j"
+[ "$(cat "$work/edit-draft.md")" = "edited, then quit" ] || fail "and the edit is the draft: $(cat "$work/edit-draft.md")"
+printf 'the draft\n' > "$work/edit-draft.md"
+o=$(REVDIFF_STUB_CHOOSE=reject REVDIFF_STUB_EDIT='edited, then rejected' run --skill issue --mode diff --files "$work/current.md" "$work/edit-draft.md" 2>/dev/null); j=$(json_of "$o")
+[ "$(jq -r .verdict <<<"$j")" = rejected ] || fail "an edit rejected is rejected: $j"
+printf 'the draft\n' > "$work/edit-draft.md"
+o=$(REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## repo.issue.md:1 (+)\nsay why' REVDIFF_STUB_EDIT='edited, with a note' \
+    run --skill issue --mode diff --files "$work/current.md" "$work/edit-draft.md" 2>/dev/null); j=$(json_of "$o")
+[ "$(jq -r '"\(.verdict) \(.approveIntent) \(.comments | length)"' <<<"$j")" = "changes-requested true 1" ] \
+  || fail "an edit approved with a note comes back for the note: $j"
+[ "$(cat "$work/edit-draft.md")" = "edited, with a note" ] || fail "the edit is kept with the note: $(cat "$work/edit-draft.md")"
+printf 'the draft\n' > "$work/edit-draft.md"
 o=$(run --skill issue --mode diff --files "$work/current.md" "$work/edit-draft.md"); j=$(json_of "$o")
 [ "$(jq -r '"\(.verdict) \(.editedFields | length)"' <<<"$j")" = "approved 0" ] || fail "an unedited accept is approved: $j"
-ok "revdiff: a draft edited with e is kept, and comes back for approval as edited"
+ok "revdiff: a draft edited with e is kept, and an edit with no other note approves it"
 
 # The host is selected after the scratch repo is entered, so a dispatcher run by
 # a relative path still finds its hosts. A stub tmux runs the popup's script in

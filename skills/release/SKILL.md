@@ -277,8 +277,9 @@ The notes open in `diff` mode, in revdiff, against `RELEASE_NOTES_BASELINE`:
 an empty baseline (nothing accrued yet) shows them with every line added, and a
 baseline with sections already in it shows real hunks. A file the user edited
 with `e` comes back in `editedFields`, already written over the notes. Notes on
-an empty baseline whose revdiff can't open give way to `edit` where an editor
-can (`REVIEW_MODE_CONFIGURED=diff`): they open in the user's editor and whatever
+an empty baseline open in `edit` where the user set `anchor.draft.mode` to `edit`
+(`REVIEW_MODE_SOURCE=config`), or where revdiff can't open and an editor can
+(`REVIEW_MODE_CONFIGURED=diff`): they open in the user's editor and whatever
 they save *is* the notes.
 
 Run it as the review loop in `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md`
