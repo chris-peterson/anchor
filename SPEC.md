@@ -963,7 +963,8 @@ handoff `/anchor:review` offers when a self-review ends.
   such, with nothing changed and nothing announced.
 - **[READY-04]** Where the user named reviewers, the system shall request them,
   adding to the reviewers the CR already has, and shall not ask for reviewers
-  otherwise.
+  otherwise. A person the user asked to have the CR *assigned* to is a named
+  reviewer (FORGE-15).
 - **[READY-05]** Once the CR is ready, the system shall report its head's
   pipeline and name the next step (`/anchor:merge`, or `/anchor:resolve-feedback`
   when threads come back) without running it.
@@ -1119,7 +1120,14 @@ step after `prepare-review` opens the CR and `resolve-feedback` clears its threa
   merging through `AskUserQuestion`, without offering a method menu, and shall
   squash only where the forge is configured to.
 - **[MERGE-13]** When merging, the system shall use the forge CLI, delete the source
-  branch, and guard the merge on the CR head SHA.
+  branch, and guard the merge on the CR head SHA. A forge never deletes a branch
+  it protects (GitLab ignores both the MR's setting and `--remove-source-branch`
+  for one; GitHub refuses the delete, which `gh pr merge --delete-branch` reports
+  as success after deleting the local branch), so where the source branch is
+  still on origin after the merge, the system shall keep its local copy,
+  restoring it from origin where the CLI removed it, report it kept, and not
+  count it as a cleanup failure. A protected source branch is never a reason to stop or ask
+  before the merge.
 - **[MERGE-14]** If a forge write fails with an auth error, then the system shall
   surface it and ask the user to refresh credentials rather than retry or fall back.
 - **[MERGE-15]** After a successful merge, the system shall return the local checkout
@@ -2014,11 +2022,20 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   which git reads as an abort for a fresh message; quitting without saving
   (`:q!`) is the way to leave undecided. The switch is D for `diff`.
 - **[DIFF-45]** Where the reviewer edits a `--files` review's draft with
-  revdiff's `e`, the system shall write the edit over the draft, return it as
-  `editedFields`, and read an approval of it as `changes-requested` with
-  `approveIntent` true (CONFIRM-08).
+  revdiff's `e`, the system shall show the edited text in the review once the
+  editor returns, write the edit over the draft, and return it as
+  `editedFields`. An edit is the reviewer's own text rather than a note on the
+  draft, and the review has shown it back to them, so the system shall read an
+  edit left with no note as approval of the edited text, whether the reviewer
+  chose `approve` or closed without choosing, and shall not ask for a verdict
+  (DIFF-49) over it. An edit left with a note shall come back as the note
+  requires (CONFIRM-08), and a `reject` shall reject.
   revdiff shows that review in a scratch repo, whose copy of the draft is
   removed when the review closes, so the edit has to be carried out before then.
+  The draft is the scratch repo's working-tree change rather than a change staged
+  under a ref, since a working-tree review is the one revdiff reloads after `e`
+  (revdiff 1.15 and earlier left the text from before the edit on screen under a
+  ref, so the reviewer approved a draft they had not seen).
   The system shall run revdiff with the editor an `edit` review would open
   (CONFIG-15a, DIFF-16) as its `EDITOR` and `VISUAL`, and the Review box of a
   `--files` review shall name the key that opens the file in it, by the
@@ -2208,8 +2225,8 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   defaults shall descend along the lifecycle — issue, commit, CR, release — as
   each step widens the artifact's audience.
 - **[CONFIG-15]** The system shall open every review in `diff` mode, a single
-  file with no prior version included, and shall offer no configuration key for
-  the mode. Reading a draft and noting what to change, for the agent to make the
+  file with no prior version included unless CONFIG-15c routes it to `edit`, and
+  shall offer no configuration key for the mode of a review with a prior version. Reading a draft and noting what to change, for the agent to make the
   edit, is the rule; typing the change by hand is the exception, taken one file
   at a time with the editor key inside the review (DIFF-45) rather than as a
   review of its own. A first draft shown against a blank left side reads as the
@@ -2237,6 +2254,16 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   the editor's own name ride a second, parallel set of report fields; where such
   a superseded key is set, the system shall report that it no longer does
   anything and name what replaced it.
+- **[CONFIG-15c]** Where `anchor.draft.mode` is set to `edit`, the system shall
+  open a review of a single file with no prior version (a first draft) in `edit`
+  mode, report `REVIEW_MODE_SOURCE=config`, and leave every other review in
+  `diff`; `diff` keeps a first draft in revdiff. The value shall be read
+  case-insensitively, and a value naming neither mode shall be reported once
+  and ignored. `--mode` shall override the key. A first draft has no change to
+  read against a prior version, so the editor can hand the reviewer the whole
+  document as a revision or a changeset can't; a user who writes a first draft
+  rather than noting one gets the shape they work in, and everything with a
+  prior version keeps the notes and replies only `diff` carries.
 - **[CONFIG-15b]** Where a consumer probes before launching (DIFF-17, DIFF-24), the
   system shall answer from the same subject the launch will carry, and the consumer
   shall pass it — the review's mode flag and, for a two-path review, both paths. A
@@ -2360,6 +2387,14 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   approved is read for images; a Review status section carried from the CR is
   not. If a reference names no file, or a file that isn't an image or a video,
   or the upload cannot run, then the system shall write nothing and say why.
+- **[FORGE-15]** When the user asks to assign an open CR to someone, the system
+  shall request that person's review, leave the CR's assignee unchanged, and
+  report the result as a review request, without presenting "assign" as an
+  interpretation or offering to make the person assignee instead. The author
+  owns the change and stays its assignee; a teammate named on an open CR is
+  being asked to look at it. The system shall change the assignee of an open CR
+  or issue only where the user asks to reassign it; while a CR or issue is
+  being created, assigning it sets its assignee.
 
 ### EVENTS — Announcements to sibling plugins
 
@@ -2646,7 +2681,9 @@ govern what the user must have read before that happens.
   tool, then the system shall not read the review as approval of the text as
   drafted. An `approve` left with such notes shall return `changes-requested`
   with `approveIntent`, and the system shall apply the notes and present only
-  what changed for re-approval.
+  what changed for re-approval. A hand edit the review showed back to the
+  reviewer is their text rather than a note on it, and with no note beside it
+  approves that text (DIFF-45).
 - **[CONFIRM-09]** When a flow other than `/anchor:commit` commits on the user's
   behalf, the system shall review the commit's message and changeset as
   `/anchor:commit` does before committing it, once per round of feedback rather

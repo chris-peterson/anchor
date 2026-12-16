@@ -32,6 +32,7 @@ The four verbosity dials are listed in lifecycle order, and they descend:
 |---|---|---|
 | [`anchor.edit.tool`](#key-edit-tool) | `core.editor`, then git's chain | Which editor an `edit` review opens. |
 | [`anchor.diff.tool`](#key-diff-tool) | ignored | Every `diff` review opens in revdiff, whatever this or git's `diff.tool` names. |
+| [`anchor.draft.mode`](#key-draft-mode) | `diff` | A first draft opens in revdiff with every line added, like every other review. |
 | [`anchor.hints`](#key-hints) | `true` | A review names the keys that step through it and leave notes. |
 | [`anchor.reviewBudgetMins`](#key-reviewbudgetmins) | `10` | Descriptions are written for ten minutes of focused review — enough for the change and the topics around it. |
 | [`anchor.issue.verbosity`](#key-issueverbosity) | `75` | Issue bodies run long: the people who pick the work up need the context in the issue. |
@@ -169,6 +170,24 @@ leave it unset and anchor uses git's own editor (`core.editor`, then `VISUAL`,
 then `EDITOR`). How each tool renders is its own knob, not an `anchor.*` key: see
 [Review config](#review-config) (per mode:
 [`diff`](#review-config-diff), [`edit`](#review-config-edit)).
+
+### `anchor.draft.mode` :id=key-draft-mode
+
+```bash
+git config --global anchor.draft.mode edit
+```
+
+Where a first draft opens: a new issue body, a description on a CR that has
+none, release notes with an empty baseline, anything with no prior version to
+read the change against. `diff`, the default, opens it in revdiff with every
+line added. `edit` hands the whole document to your editor
+([`anchor.edit.tool`](#key-edit-tool)), where what you save is the draft and
+`ZZ`, `ZQ`, and `ZD` end the review.
+
+It reaches nothing else. A revision and a changeset have a prior version, and
+only revdiff shows the change against it with the notes and replies a review
+round runs on, so they open in revdiff whatever this says. A value other than
+`edit` or `diff` is named once and ignored.
 
 ### `anchor.hints` :id=key-hints
 
@@ -377,9 +396,11 @@ and Esc goes back with your answers kept.
 
 In revdiff, `e` opens the file under the cursor in `$EDITOR`. On a
 description, issue body, or release notes, what you save becomes the draft, and
-it comes back for approval as edited rather than going out on the Accept you
-chose before reading it back. revdiff won't open a file that carries a note,
-since an edit can detach the note from its line.
+revdiff shows it as you left it. An edit with no note beside it approves the
+edited text, whether you then choose approve or just quit with `q`; leave a
+note too and it comes back for the note, and a reject (`ZQ`) still
+rejects. revdiff won't open a file that carries a note, since an edit can
+detach the note from its line.
 
 Leaving without choosing is never read as approval. The agent asks Accept,
 Reject, or Reopen, and anything you type instead is taken as the change you
@@ -649,8 +670,8 @@ again.
 
 A review resolves on two axes, and only one of them is yours to set:
 
-- **mode** — the shape: `edit` or `diff`. **Not configurable**, and always
-  `diff`.
+- **mode** — the shape: `edit` or `diff`. Always `diff`, except a first draft
+  [`anchor.draft.mode`](#key-draft-mode) sends to `edit`.
 - **tool** — the tool that runs the shape. [`anchor.edit.tool`](#key-edit-tool)
   names the editor, and every `diff` review opens in revdiff
   ([`anchor.diff.tool`](#key-diff-tool) is ignored in 2.0).
@@ -673,8 +694,10 @@ becomes the draft, and the Review box names the key and the editor:
 │ `e`   edit this file in hx                        │
 ```
 
-`edit` mode still exists for two cases: a skill that asks for it, and a first
-draft when revdiff can't open (not installed, or too old) but an editor can.
+`edit` mode still exists for three cases: a first draft when
+[`anchor.draft.mode`](#key-draft-mode) is `edit`, a skill that asks for it, and
+a first draft when revdiff can't open (not installed, or too old) but an editor
+can.
 A changeset or a revision has nothing an editor can show in its place, so
 without revdiff those stop and name the install.
 

@@ -44,7 +44,8 @@ else
   landed="$head"
 fi
 git --git-dir="$BARE" update-ref refs/heads/main "$landed"
-git --git-dir="$BARE" update-ref -d refs/heads/feature
+# A protected source branch survives the merge: the forge won't delete it.
+[[ -n "${PROTECTED_SOURCE:-}" ]] || git --git-dir="$BARE" update-ref -d refs/heads/feature
 printf '%s' "$landed" > "$LANDED"
 EOF
 
@@ -55,7 +56,13 @@ echo "gh $*" >> "$CALL_LOG"
 case "${1:-} ${2:-}" in
   "pr merge")
     [[ -z "$FAIL_MERGE" ]] || { echo "$FAIL_MERGE" >&2; exit 1; }
-    case " $* " in *" --squash "*) land squash ;; *) land merge ;; esac ;;
+    case " $* " in *" --squash "*) land squash ;; *) land merge ;; esac
+    # Real gh deletes the local head branch, switching off it, before it tries
+    # the remote one; GH_DELETES_LOCAL opts a case into that.
+    if [[ -n "${GH_DELETES_LOCAL:-}" ]]; then
+      git checkout --quiet main
+      git branch --quiet -D feature
+    fi ;;
   "pr view")
     jq -n --arg sha "$(cat "$LANDED")" '{url: "https://github.com/acme/widget/pull/128",
       title: "Widen the widget", state: "MERGED", mergedAt: "2026-09-29T15:37:54Z",
@@ -204,6 +211,32 @@ setup gitlab.example.com
 run --cr 42 --sha "$head" --method merge --squash 1
 grep -q -- "--squash" "$CALL_LOG" || fail "squash flag missing: $(cat "$CALL_LOG")"
 expect CLEANUP ok "gitlab squash cleanup"
+! grep -q '^SOURCE_KEPT=' <<<"$out" || fail "SOURCE_KEPT for a branch the forge deleted"$'\n'"$out"
 ok "gitlab: --squash 1 squashes"
+
+# GitLab never deletes a protected branch, whatever --remove-source-branch says,
+# so a protected source (a long-lived version branch) is still on origin after
+# the merge. Its local copy stays too, and the merge is not reported incomplete.
+setup gitlab.example.com
+PROTECTED_SOURCE=1 run --cr 53 --sha "$head" --method merge --squash 1
+[[ "$status" == 0 ]] || fail "protected-source merge exited $status: $out"
+expect SOURCE_KEPT feature "protected source kept"
+expect CLEANUP ok "protected-source cleanup"
+[[ "$(git -C "$repo" rev-parse --abbrev-ref HEAD)" == main ]] || fail "checkout not on main"
+git -C "$repo" show-ref --verify --quiet refs/heads/feature || fail "deleted the local copy of a protected branch"
+ok "gitlab: a protected source branch the forge keeps is kept locally and reported"
+
+# GitHub refuses to delete a protected branch with a 422, which gh pr merge
+# --delete-branch reads as "already deleted", after it has deleted the local
+# branch. The branch is still on origin, so its local copy is put back.
+setup github.com
+GH_DELETES_LOCAL=1 PROTECTED_SOURCE=1 run --cr 128 --sha "$head" --method merge
+[[ "$status" == 0 ]] || fail "github protected-source merge exited $status: $out"
+expect SOURCE_KEPT feature "github protected source kept"
+expect CLEANUP ok "github protected-source cleanup"
+[[ "$(git -C "$repo" rev-parse --abbrev-ref HEAD)" == main ]] || fail "checkout not on main"
+[[ "$(git -C "$repo" rev-parse feature)" == "$head" ]] || fail "local copy of the protected branch not restored at its head"
+[[ "$(git -C "$repo" rev-parse --abbrev-ref "feature@{u}")" == origin/feature ]] || fail "restored branch does not track origin"
+ok "github: a protected source branch gh deleted locally is restored from origin"
 
 echo "PASS"

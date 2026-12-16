@@ -705,6 +705,8 @@ to the final sign-off (item 5 below).
 
    `ALREADY_READY=1` means someone got there first; say that. Requesting
    reviewers is a separate call, in `${CLAUDE_PLUGIN_ROOT}/guides/forge-cookbook.md`.
+   An answer of "assign it to `<user>`" names that person as a reviewer, not
+   the assignee (FORGE-15).
 
    With `HAS_CR=0` there is no CR to mark ready. Sign-off offers **Look at the
    whole change** and **Open the CR**, which hands off to

@@ -10,8 +10,9 @@
 #                       --reviewed-index (scripts/lib/stage-paths.sh)
 #
 # Every review opens in `diff` (revdiff), a lone first draft included; `edit` runs
-# only when asked for with --mode, or where a draft with no prior version can't
-# reach revdiff and can reach an editor. Adapters live in scripts/review/, one per mode,
+# only when asked for with --mode, for a draft with no prior version that
+# anchor.draft.mode sends there, or where such a draft can't reach revdiff and
+# can reach an editor. Adapters live in scripts/review/, one per mode,
 # and each defines emit_review; a diff tool's own half lives under
 # scripts/review/tools/. Range/header resolution is mode-agnostic and stays
 # here.
@@ -73,8 +74,9 @@ set -euo pipefail
 # A review is resolved on two axes, and they are not the same question:
 #
 #   mode     the shape the review takes — `edit` or `diff`. Always `diff`
-#            unless --mode says otherwise (CONFIG-15); there is no key. The
-#            editor is a per-file switch inside revdiff (`e`), not a mode.
+#            unless --mode says otherwise (CONFIG-15), but a first draft, which
+#            anchor.draft.mode may send to `edit` (CONFIG-15c). The editor is
+#            otherwise a per-file switch inside revdiff (`e`), not a mode.
 #   tool     the tool that runs that mode. `anchor.edit.tool` names the
 #            editor (else git's chain). Every `diff` review runs revdiff
 #            (CONFIG-15a): `anchor.diff.tool` and git's `diff.tool` are read
@@ -252,6 +254,23 @@ subject_is_first_draft() {
   ! { [[ -n "$subject_left" ]] && grep -q '[^[:space:]]' "$subject_left" 2>/dev/null; }
 }
 
+# The mode anchor.draft.mode names for a first draft: `edit` hands the whole
+# document to the editor, the shape a first draft took before every review
+# opened in revdiff, for a user who would rather type a first draft than note
+# it (CONFIG-15c). Only a first draft: a revision and a changeset have a prior
+# version to read the change against, which only `diff` shows. Empty where the
+# key is unset, and where it names neither mode, which is said once.
+draft_mode_configured() {
+  local value
+  value=$(git config --get anchor.draft.mode 2>/dev/null || true)
+  [[ -n "$value" ]] || return 0
+  value=$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')
+  case "$value" in
+    edit|diff) printf '%s' "$value" ;;
+    *) echo "review-diff.sh: anchor.draft.mode ('$value') is neither edit nor diff, so a first draft opens in diff." >&2 ;;
+  esac
+}
+
 # The superseded key, reported once. `anchor.reviewBackend` held a mode and a
 # tool in one slot — `editor` named a shape, `revdiff` a program. The shape is
 # not configurable at all now, and the tool has a key per mode, so there is
@@ -289,14 +308,22 @@ resolved_mode_source=""
 resolved_tool=""
 resolved_tool_source=""
 
-# The mode has no key: every review is `diff` (CONFIG-15), and a key would only
-# let a user ask for a shape that drops the notes, the Review box, and the
+# Every review is `diff` (CONFIG-15) but a first draft, whose mode
+# anchor.draft.mode may name. No key reaches a revision or a changeset: it would
+# only let a user ask for a shape that drops the notes, the Review box, and the
 # replies a 2.0 review is made of. `--mode` stays, since that is how a probe
 # hands its answer to the launch.
 resolve_mode() {
+  local configured=""
   if [[ -n "$mode_override" ]]; then
     resolved_mode="$mode_override"
     resolved_mode_source=override
+    return
+  fi
+  ! subject_is_first_draft || configured=$(draft_mode_configured)
+  if [[ -n "$configured" ]]; then
+    resolved_mode="$configured"
+    resolved_mode_source=config
     return
   fi
   resolved_mode=$(subject_default_mode)
@@ -347,10 +374,13 @@ mode_available() {
 #
 # Giving way takes an `edit` review that can actually open: an editor, and a
 # host to draw it in. Where it can't, `diff` is kept and its own report names
-# revdiff's problem.
+# revdiff's problem. A first draft anchor.draft.mode sends to `diff` gives way
+# the same as the default does; one it sends to `edit` is already the review
+# that stands in.
 usable_mode() {
   local preferred="$1"
-  if [[ "$preferred" == "diff" && "$resolved_mode_source" == "subject" ]] \
+  if [[ "$preferred" == "diff" ]] \
+     && [[ "$resolved_mode_source" == subject || "$resolved_mode_source" == config ]] \
      && subject_is_first_draft \
      && ! mode_available diff \
      && anchor_editor_available; then

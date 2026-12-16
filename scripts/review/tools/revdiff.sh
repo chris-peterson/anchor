@@ -176,9 +176,13 @@ revdiff_draft_name() {
 }
 
 # A --files review as a scratch repo: the left side committed as the base, the
-# right side written over it and staged, so the review is the tree against
-# HEAD, under the name revdiff_draft_name gives it. The review then runs as a
-# range review there, header included.
+# right side written over it as the working tree's change, under the name
+# revdiff_draft_name gives it. The review then runs there as a working-tree
+# review, header included. Working tree rather than staged under `HEAD`, because
+# that is the review revdiff reloads after `e` returns: under a ref, revdiff
+# 1.15 and earlier go on showing the text from before the edit. A first draft is
+# added with --intent-to-add, so it is in the working tree's diff without being
+# staged.
 # shellcheck disable=SC2154
 revdiff_files_scratch() {
   local name stat
@@ -189,22 +193,36 @@ revdiff_files_scratch() {
   revdiff_sgit add -A
   revdiff_sgit commit --quiet --allow-empty -m base
   cp "$files_right" "$revdiff_scratch/$name"
-  revdiff_sgit add -- "$name"
-  stat=$(revdiff_sgit diff --cached --shortstat HEAD | sed 's/^[[:space:]]*//')
+  revdiff_sgit add --intent-to-add -- "$name"
+  stat=$(revdiff_sgit diff --shortstat | sed 's/^[[:space:]]*//')
   if [[ -z "$(revdiff_detail summary)" && -n "$stat" ]]; then
     review_details_json=$(jq -c --arg s "$stat" '. + [{label:"summary", value:$s}]' <<<"$review_details_json")
   fi
   revdiff_home=$PWD
   revdiff_draft="$files_right" revdiff_draft_copy="$revdiff_scratch/$name"
+  # The draft as it went in, kept where the pane's question finds it: that runs
+  # in the scratch repo after revdiff exits, in a process of its own.
+  printf '%s\n' "$name" > "$revdiff_scratch/.git/anchor-draft-name"
+  cp "$files_right" "$revdiff_scratch/.git/anchor-draft"
   revdiff_request=("$review_subject" "${diff_range:-}" "${diff_paths:-}")
   cd "$revdiff_scratch" || return 1
-  review_subject=range diff_range=HEAD diff_paths="$name"
+  review_subject=range diff_range="" diff_paths="$name"
+}
+
+# Whether the reviewer changed a --files review's draft with `e`, asked from
+# the scratch repo, as the pane is after revdiff exits.
+revdiff_draft_touched() {
+  local git_dir name
+  git_dir=$(git rev-parse --git-dir 2>/dev/null) || return 1
+  [[ -f "$git_dir/anchor-draft-name" && -f "$git_dir/anchor-draft" ]] || return 1
+  name=$(cat "$git_dir/anchor-draft-name")
+  [[ -f "$name" ]] && ! cmp -s "$git_dir/anchor-draft" "$name"
 }
 
 # What the reviewer changed in the draft's copy with revdiff's `e`, as
 # editedFields, and that text written over the draft, so it is the draft the
-# flow goes on with. revdiff reloads the copy after the edit, so the reviewer
-# saw it.
+# flow goes on with. revdiff reloads the copy after the edit, the draft being a
+# working-tree review (revdiff_files_scratch), so the reviewer saw it.
 diff_tool_edited() {
   local target
   if [[ -z "$revdiff_draft_copy" || ! -f "$revdiff_draft_copy" ]] || cmp -s "$revdiff_draft_copy" "$revdiff_draft"; then
@@ -359,7 +377,10 @@ diff_tool_command() {
   if [[ "$diff_staged" -eq 1 ]]; then
     args+=(--staged)
   else
+    # An empty range is the working tree against the index: a --files
+    # review's scratch repo.
     case "$diff_range" in
+      "")    ;;
       *...*) args+=("${diff_range%%...*}" "${diff_range##*...}") ;;
       *..*)  args+=("${diff_range%%..*}" "${diff_range##*..}") ;;
       *)     args+=("$diff_range") ;;
@@ -528,12 +549,15 @@ diff_tool_palette() {
 
 # Whether a review that exited <rc> left nothing of the reviewer's in <out_file>:
 # no notes at all, or only the notes <preload_file> seeded, each returned as it
-# was. Run in the review's pane, before the parse, so it compares the markdown
-# itself, block by block with whitespace collapsed as the parse's own match
-# does. Every review it passes is one diff_tool_verdict reads as undecided.
+# was, and a draft they didn't edit with `e`. Run in the review's pane, before
+# the parse, so it compares the markdown itself, block by block with whitespace
+# collapsed as the parse's own match does. Every review it passes is one
+# diff_tool_verdict reads as undecided; an edited draft with nothing else is
+# the reviewer approving their edit (DIFF-45), which needs no question.
 diff_tool_untouched() {
   local rc="$1" out_file="$2" preload_file="$3"
   [[ "$rc" -eq 0 || "$rc" -eq 10 ]] || return 1
+  ! revdiff_draft_touched || return 1
   [[ -s "$out_file" ]] || return 0
   [[ -n "$preload_file" && -s "$preload_file" ]] || return 1
   # shellcheck disable=SC2016

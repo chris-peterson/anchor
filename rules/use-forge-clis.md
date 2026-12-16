@@ -51,6 +51,15 @@ command to the user to run with `!`. Editing or querying an
 *existing* CR, issue, or release — labels, assignees, state, comments, views —
 still uses the CLI directly.
 
+**"Assign" on a CR generally means "request their review."** When the user
+asks to assign an open PR or MR to someone ("assign it to `<user>`"), add that
+person as a reviewer (`gh pr edit --add-reviewer`,
+`glab mr update --reviewer +<user>`) and leave the assignee alone; it stays the
+author, who still owns the change. Don't flag that as an interpretation or
+offer to make them assignee instead; report it as the review request it is.
+The assignee changes when the user asks to *reassign* the CR, or while the CR or
+issue is being created, where assigning sets the assignee.
+
 For any multi-line body the skill produces (tables, code fences) — CR
 descriptions, issue bodies, comments — write it to a unique temp file
 (`$(mktemp -u /tmp/cr-body.XXXXXX).md`) and pass it by file (`--body-file`,

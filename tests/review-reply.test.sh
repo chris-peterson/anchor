@@ -191,6 +191,22 @@ s=$( cd "$repo" && bash "$seed" --state "$state" --replies "$work/shared-line.js
 s=$( cd "$repo" && bash "$seed" --state "$state" --replies "$work/replies.json" --path a.txt --path b.txt --path c.txt )
 ok "review-reply.sh puts replies that share a place in one note, since revdiff keeps one note per place"
 
+# A file the reviewer saw changed and the round reverted can't be in the next
+# review's --path list, which takes only paths with a change: its reply goes in
+# the context file. A file merely left off the list is still refused.
+rc=0; out=$( cd "$repo" && bash "$seed" --state "$state" --replies "$work/replies.json" --path a.txt --path b.txt ) || rc=$?
+[ "$rc" -eq 65 ] || fail "a reply in a changed file left off the list should exit 65, got $rc: $out"
+grep -qxF 'REPLY_ERROR=comment 4: c.txt is not one of the paths under review' <<<"$out" || fail "the file left off is named: $out"
+git -C "$repo" rm --quiet --cached c.txt && rm "$repo/c.txt"
+s=$( cd "$repo" && bash "$seed" --state "$state" --replies "$work/replies.json" --path a.txt --path b.txt )
+[ "$(key IN_CONTEXT_ONLY "$s")" = 2 ] || fail "the reverted file's reply has no line: $s"
+grep -qF "| 4 | what is c5 for? | answered | [below](#reply-4), \`c.txt\` |" "$state/reply-head.md" || fail "the table points below, at the file: $(cat "$state/reply-head.md")"
+grep -qxF "\`c.txt\`, reverted since your review:" "$state/reply.md" || fail "the reply says the file was reverted: $(cat "$state/reply.md")"
+grep -qxF 'It closes the list.' "$state/reply.md" || fail "the reverted file's reply is written out: $(cat "$state/reply.md")"
+cp "$work/c.keep" "$repo/c.txt" && git -C "$repo" add c.txt
+s=$( cd "$repo" && bash "$seed" --state "$state" --replies "$work/replies.json" --path a.txt --path b.txt --path c.txt )
+ok "review-reply.sh answers a note on a reverted file in the context file"
+
 # --- the reply review ------------------------------------------------------
 export REVDIFF_ARGS_FILE="$work/args" REVDIFF_ENV_FILE="$work/env" REVDIFF_CONTEXT_CAPTURE="$work/context"
 export REVDIFF_STUB_OUTPUT; REVDIFF_STUB_OUTPUT=$(cat "$state/notes.md")

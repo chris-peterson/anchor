@@ -7,7 +7,7 @@ description: List and rank the forge issues assigned to you, work already in fli
 
 Survey what is filed and what is already in flight, and point at the next thing to do. "What's next?" is rarely "which issue to start": a CR waiting on your review, or a reviewed draft waiting to be marked ready, is usually the cheapest step toward shipping something. `scripts/backlog.sh` gathers the facts and ranks them. This skill reads the scope from the query, presents what the script found, and proposes edits for stale issues. It writes nothing to the forge.
 
-**Don't narrate your work** (`${CLAUDE_PLUGIN_ROOT}/guides/execute-quietly.md`). Surface a question you need answered, the survey, and the next step. Report what you found, never what you didn't: no line saying an issue isn't stale, that a search for shipped work came up empty, or that there are no edits to propose. When there's nothing to say about a step, say nothing.
+**Don't narrate your work** (`${CLAUDE_PLUGIN_ROOT}/guides/execute-quietly.md`). Surface a question you need answered, the survey, and the next step. Report what you found, never what you didn't: no line, and no clause in a summary sentence, saying an issue isn't stale, overdue, or idle, that a search for shipped work came up empty (*"the code doesn't already do what any of them asks"*), or that there are no edits to propose. When there's nothing to say about a step, say nothing.
 
 ```mermaid
 %%{ init: { 'look': 'handDrawn' } }%%
@@ -46,7 +46,7 @@ Its header documents every key. `ISSUE=` lines arrive ranked, `CR=` lines arrive
 
 ## Step 3: Present and recommend
 
-Open with one line naming the scope (`Assigned to you · open`).
+Open with one line naming the scope (`Assigned to you · open`). It names the scope and nothing more: the counts are in the tables, an overdue issue is named with the next step, and a roll-up of what isn't wrong (*"None is overdue, idle or stale"*) is a report of what wasn't found.
 
 **In flight**, when there are `CR=` lines, gets one row per CR: the CR linked to its URL with its title, draft or ready, its `/anchor:review` state, its issues, and what it waits on, in words: *run `/anchor:review`*, *mark ready*, or *waiting on reviewers*, *on the author*, *on merge*.
 

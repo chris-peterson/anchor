@@ -124,15 +124,17 @@ what picks the level.
 - **Review mode** — the shape a review takes: `edit`, where the reviewer is
   handed the drafted artifact and what they save *is* the artifact, or `diff`,
   where they are shown a changeset and comment on it. Every review is `diff`,
-  a first draft included; `edit` runs only when asked for with `--mode`, or
-  standing in for a first draft revdiff can't open. Typing into one file is
+  a first draft included; `edit` runs only when asked for with `--mode`, for a
+  first draft `anchor.draft.mode` sends there, or standing in for a first draft
+  revdiff can't open. Typing into one file is
   revdiff's `e`, which opens the editor an `edit` review would.
 - **Review tool** — the tool that runs a mode: the user's editor in `edit`
   (`anchor.edit.tool`, else `core.editor` and its chain), and revdiff in `diff`,
   which every diff review needs. `anchor.diff.tool` and git's own `diff.tool`
   are ignored in 2.0: a value naming another viewer gets one line saying so,
-  and revdiff opens. The mode has no key, so the editor (for `e` inside
-  revdiff, and for an `edit` review) is the one tool a user sets.
+  and revdiff opens. The editor (for `e` inside revdiff, and for an `edit`
+  review) is the one tool a user sets; the mode's one key,
+  `anchor.draft.mode`, sends a first draft to `edit`.
 - **Review host** — where a review is put on screen. The set is one file per
   host in `scripts/review/hosts/`, ranked by `anchor_review_hosts` in
   `scripts/lib/review-host.sh`; what each looks like to a user is in

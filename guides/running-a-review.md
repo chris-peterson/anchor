@@ -154,8 +154,8 @@ address, and the verdict says whether it blocks.
 
 | Verdict | Act on it |
 | --- | --- |
-| `approved` | Proceed to the skill's next step. The reviewer chose `approve` and wrote nothing else but a plain yes (`ok`, `lgtm`, 👍); each of those comes back with `target` `verdict`: relay one only where it says more than the choice. Where `editedFields` carries the artifact's target, that text *is* the artifact (`edit` mode's saved buffer, or the draft as saved before an edit review was switched to the viewer), and the review has written it over the draft file the skill passed in (the right side of `--files`, or `--message-file`): publish from that file, without re-drafting or re-presenting it for approval. A review of items (a batch, a review round) is the exception: its other notes come back with the approval, and its own item-by-item read (`batch-review.md`, or the round's read in `/anchor:review`) says what each one does |
-| `changes-requested` with `approveIntent: true` | The reviewer chose `approve` and also left notes (or edited the draft in the viewer): they approved everything except what the notes ask. Nothing publishes as drafted. Act on it as `changes-requested` below: apply each note, and carry out one that asks for follow-up instead (*file an issue for this*), through `/anchor:issue` where it asks for an issue. The re-review then shows only what changed since they closed it, with each note answered, and the manifest says this is their approval coming back for those notes alone. Their `approve` is not among `comments`, so there is nothing to answer for it |
+| `approved` | Proceed to the skill's next step. The reviewer chose `approve` and wrote nothing else but a plain yes (`ok`, `lgtm`, 👍); each of those comes back with `target` `verdict`: relay one only where it says more than the choice. Where `editedFields` carries the artifact's target, that text *is* the artifact (`edit` mode's saved buffer, the draft as saved before an edit review was switched to the viewer, or a draft edited with `e` in revdiff with no note left beside it, which approves the edit whether or not a choice was made), and the review has written it over the draft file the skill passed in (the right side of `--files`, or `--message-file`): publish from that file, without re-drafting or re-presenting it for approval. A review of items (a batch, a review round) is the exception: its other notes come back with the approval, and its own item-by-item read (`batch-review.md`, or the round's read in `/anchor:review`) says what each one does |
+| `changes-requested` with `approveIntent: true` | The reviewer chose `approve` and also left notes (with or without editing the draft in the viewer): they approved everything except what the notes ask. Nothing publishes as drafted. Act on it as `changes-requested` below: apply each note, and carry out one that asks for follow-up instead (*file an issue for this*), through `/anchor:issue` where it asks for an issue. The re-review then shows only what changed since they closed it, with each note answered, and the manifest says this is their approval coming back for those notes alone. Their `approve` is not among `comments`, so there is nothing to answer for it |
 | `changes-requested` | Nothing proceeds. Fold in every comment, into the `editedFields` text where it carries the artifact's target (the reviewer edited the draft before switching to the viewer, or with `e` in revdiff, which also writes it over the draft file) and into the draft otherwise, echo them back in the review-feedback table from `execute-quietly.md`, and re-review (a changeset as a reply, below). A file the reviewer changed in the working tree with `e` is their own edit rather than an annotation: read it per `reviewer-edits.md` |
 | `rejected` | The reviewer chose `reject`. Nothing the review gates happens, and nothing falls back: say it stopped, with no error banner, and relay any note they left (`comments` with `target` `verdict` carry the note they chose with). Don't redraft or reopen unless they ask |
 | `incomplete` | The reviewer closed with changes unreviewed, a partial pass. Ask what they want to change, then re-review |
@@ -211,11 +211,13 @@ to find yours. Once the fixes are in and the tests pass:
    whole changeset is answered in the `(context).md` table. Placement follows
    "Put each note where the reader is already looking", above.
 2. **Seed it** with the `--path` list the review will get:
-   `review-reply.sh --state <REVIEW_STATE> --replies <file> --path <p>...`. A
+   `review-reply.sh --state <REVIEW_STATE> --replies <file> --path <p>...`.
+   Leave out a file the round reverted: it has no change left to stage, and
+   the reply to a note on it is written out in `(context).md`. A
    `REPLY_ERROR` line names a comment with no reply, or a site revdiff can't
    show; fix the file and seed again.
 3. **Re-open the review with `--reply <REVIEW_STATE>` added**, its
-   `--message-file` and `--path` list unchanged. Post the `answered` replies
+   `--message-file` and the `--path` list you seeded with. Post the `answered` replies
    again in the message that launches it, above the manifest, under
    **Answers**, numbered as the reply table numbers them, each question after ❓
    with its answer under it. You gave them when the
