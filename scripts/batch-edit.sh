@@ -275,7 +275,7 @@ Each row is one item, and each item is a file in this tree: its current text on
 the left, the proposed text on the right. Notes in the diff are context for this
 review and go nowhere else.
 
-$(anchor_items_box revdiff)
+$(anchor_items_box)
 "
     for kind in "${KINDS[@]}"; do
       rows=$(jq -r --arg k "$kind" "$KINDS_JQ"'.items[] | select(.file | kind_of == $k)

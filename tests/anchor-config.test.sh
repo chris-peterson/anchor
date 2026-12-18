@@ -107,6 +107,15 @@ ok "a superseded forge key is reported rather than widened onto every artifact"
 
 git config --unset anchor.prRules
 
+# The per-box hints keys gave way to one anchor.hints (CONFIG-21): a dismissal
+# under one box's key left the others showing, which read as not holding.
+git config anchor.review-read.hints false
+warned 'anchor.review-read.hints no longer does anything' \
+  || fail "a per-box hints key is not reported"
+warned 'set anchor.hints instead' || fail "the hints warning does not name anchor.hints"
+git config --unset anchor.review-read.hints
+ok "a per-box hints key is reported with anchor.hints, which replaced it"
+
 # --- an empty config is not a failure ----------------------------------------
 
 git -C "$bare" init -q .

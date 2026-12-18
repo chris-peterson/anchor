@@ -1,29 +1,46 @@
 #!/usr/bin/env bash
-# The lines a review's context names the review tool's keys in, for a reviewer
-# new to the tool, and the switch that hides them once they know the keys.
+# The keys a review is worked with, for a reviewer new to the tool, and the one
+# switch that hides them once they know the keys (CONFIG-21).
 #
 # Sourced only.
 #
-#   anchor_hints_on <qualifier>   whether the hints are wanted: anchor.<qualifier>.hints,
-#                                 else anchor.hints, else true (CONFIG-21). The
-#                                 qualifier is `edit` for an editor review, and
-#                                 for a diff review the Review box's own slug:
-#                                 `diff`, `review-read`, or `items`
+#   anchor_hints_on               whether the hints are wanted: anchor.hints, else
+#                                 true. One key for every review, so a dismissal
+#                                 in one kind of review holds in the others
+#   anchor_hints_hide             turn the hints off for every repo
+#                                 (anchor.hints=false in the global config), and
+#                                 print the path of a config that still turns
+#                                 them on here, where one does
 #   anchor_revdiff_hints <bin> [editor]
 #                                 revdiff's keys for stepping and annotating, read
 #                                 from the bindings <bin> has, and with <editor>
 #                                 the key that opens the file in it
+#   anchor_hints_file <bin> [editor]
+#                                 the `(hints).md` a revdiff review lists beside
+#                                 its context file: those keys in a box, and how
+#                                 to stop showing the file; nothing when <bin>
+#                                 names no keys
 #   anchor_hints_off              how to hide the hints, last in an editor
-#                                 review's box
+#                                 review's keys
 
 anchor_hints_on() {
-  local key v rc
-  for key in "anchor.$1.hints" anchor.hints; do
-    rc=0
-    v=$(git config --type=bool --get "$key") || rc=$?
-    [[ "$rc" -eq 0 ]] && { [[ "$v" == true ]]; return; }
-  done
-  return 0
+  local v
+  v=$(git config --type=bool --get anchor.hints) || return 0
+  [[ "$v" == true ]]
+}
+
+# The reviewer's note on `(hints).md` is their approval of this one write. It is
+# made here, by the script, rather than left to the agent, whose own write to the
+# global config an unattended session's permission check refuses. A key closer
+# to the repo still wins, so that one is named rather than silently obeyed.
+anchor_hints_hide() {
+  local origin
+  git config --global anchor.hints false || return
+  anchor_hints_on || return 0
+  origin=$(git config --show-origin --get anchor.hints | cut -f1)
+  origin=${origin#file:}
+  [[ "$origin" == /* ]] || origin="$PWD/$origin"
+  printf '%s\n' "$origin"
 }
 
 # The first key `--dump-keys` output on stdin maps to action $1, as inline code.
@@ -58,7 +75,21 @@ anchor_revdiff_hints() {
   printf '%s' "$out"
 }
 
+# The file a revdiff review lists after (context).md, where a reviewer who wants
+# the keys looks for them and one who knows them never opens it. Any note on it
+# dismisses it, so how to stop seeing it is the file's last line.
+# shellcheck disable=SC2016
+anchor_hints_file() {
+  local keys
+  keys=$(anchor_revdiff_hints "$@")
+  [[ -n "$keys" ]] || return 0
+  printf '# Hints\n\n'
+  anchor_box "$keys" Keys
+  printf '\n%s\n' '*Leave a note anywhere in this file to stop showing it in every review (`anchor.hints`).*'
+}
+
 # In italics, since it is for the reader who already knows the keys.
+# shellcheck disable=SC2016
 anchor_hints_off() {
-  printf '%s\n' '*Tell the agent "hide hints" to stop showing this box.*'
+  printf '%s\n' '*To stop showing these keys: `git config --global anchor.hints false`*'
 }

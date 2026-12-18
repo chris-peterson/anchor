@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Hiding a review's keys now sticks.** A note on the Review box's key list was meant to stop the list from showing, but the setting often never got saved: the agent was left to run `git config --global` itself, and it either skipped that step or the session's permission check refused it. And each kind of review kept its own setting, so hiding the keys in a commit review left them showing in `/anchor:review` and in a batch. The keys now sit in a file of their own, `(hints).md`, listed right after `(context).md`, so `(context).md` opens on what the change is. Leave a note anywhere in `(hints).md` and the review saves `anchor.hints false` in your global git config, for every kind of review in every repo. `(context).md` still has the `q`, `ZZ`, and `ZQ` rows. `anchor.diff.hints`, `anchor.edit.hints`, `anchor.review-read.hints`, and `anchor.items.hints` no longer do anything; set `anchor.hints` instead.
+
 ## 2.3.1
 
 ### Added
