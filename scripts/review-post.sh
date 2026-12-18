@@ -57,6 +57,8 @@ set -euo pipefail
 
 # shellcheck source=lib/tmpfile.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/tmpfile.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 
 mode=""
 findings=""
@@ -179,7 +181,7 @@ gl_api() {
 }
 
 case "$forge" in
-  github) current=$(gh api "repos/${project}/pulls/${cr_iid}" --jq .head.sha 2>&1) \
+  github) current=$(anchor_forge gh api "repos/${project}/pulls/${cr_iid}" --jq .head.sha) \
             || fail "could not re-read the CR head: $(head -1 <<<"$current")" ;;
   gitlab) head_err=$(anchor_tmpfile "cr-review-head" err)
           mr=$(gl_api "projects/${gl_project}/merge_requests/${cr_iid}" 2>"$head_err") \

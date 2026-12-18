@@ -187,6 +187,8 @@ set -euo pipefail
 
 # shellcheck source=lib/resolve-context.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 # shellcheck source=lib/tmpfile.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/tmpfile.sh"
 # shellcheck source=lib/anchor-config.sh
@@ -398,10 +400,10 @@ if [[ "$do_open" -eq 1 ]]; then
   case "$forge" in
     gitlab)
       username=$(glab api user 2>/dev/null | jq -r '.username // empty' || true)
-      if ! create_err=$(glab mr create --draft --yes \
+      if ! create_err=$(anchor_forge glab mr create --draft --yes \
             --title "$open_title" --description "$(cat "$create_body")" \
             --target-branch "$open_base" --remove-source-branch \
-            --assignee "$username" 2>&1); then
+            --assignee "$username"); then
         echo "CR_CREATE_ERROR=glab mr create failed: $create_err"
         exit 1
       fi
@@ -409,9 +411,9 @@ if [[ "$do_open" -eq 1 ]]; then
     github)
       # `gh pr create` has no branch-deletion flag — GitHub carries no per-PR
       # field for it, only the repo-wide setting read below.
-      if ! create_err=$(gh pr create --draft --assignee @me --base "$open_base" \
+      if ! create_err=$(anchor_forge gh pr create --draft --assignee @me --base "$open_base" \
             --title "$open_title" --body-file "$create_body" \
-            ${ANCHOR_ATTACH_ARGS[@]+"${ANCHOR_ATTACH_ARGS[@]}"} 2>&1); then
+            ${ANCHOR_ATTACH_ARGS[@]+"${ANCHOR_ATTACH_ARGS[@]}"}); then
         echo "CR_CREATE_ERROR=gh pr create failed: $create_err"
         exit 1
       fi

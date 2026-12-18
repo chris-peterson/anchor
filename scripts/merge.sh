@@ -43,6 +43,8 @@ set -euo pipefail
 here="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=lib/resolve-context.sh
 source "$here/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$here/lib/forge-cli.sh"
 # shellcheck source=lib/forge-url.sh
 source "$here/lib/forge-url.sh"
 # shellcheck source=lib/target-checkout.sh
@@ -91,9 +93,9 @@ case "$forge" in
     esac
     # gh's --delete-branch also deletes the local branch and switches off it, so
     # the cleanup below finds some of its work already done.
-    out=$(gh pr merge "$cr" "$strategy" --delete-branch --match-head-commit "$sha" 2>&1) \
+    out=$(anchor_forge gh pr merge "$cr" "$strategy" --delete-branch --match-head-commit "$sha") \
       || refused "$out"
-    view=$(gh pr view "$cr" --json url,title,state,mergedAt,mergeCommit,baseRefName,headRefName 2>&1) \
+    view=$(anchor_forge gh pr view "$cr" --json url,title,state,mergedAt,mergeCommit,baseRefName,headRefName) \
       || refused "merged, but could not read it back: $view"
     readback=$(jq -r '[.url, .title, .state, .mergedAt, (.mergeCommit.oid // ""), .baseRefName, .headRefName] | @tsv' <<<"$view")
     ;;
@@ -102,8 +104,8 @@ case "$forge" in
     # applied by the forge; --squash is the only per-merge override.
     flags=(--remove-source-branch --sha "$sha" --yes --auto-merge=false)
     [[ "$squash" == 1 ]] && flags+=(--squash)
-    out=$(glab mr merge "$cr" "${flags[@]}" 2>&1) || refused "$out"
-    view=$(glab mr view "$cr" --output json 2>&1) \
+    out=$(anchor_forge glab mr merge "$cr" "${flags[@]}") || refused "$out"
+    view=$(anchor_forge glab mr view "$cr" --output json) \
       || refused "merged, but could not read it back: $view"
     readback=$(jq -r '[.web_url, .title, .state, .merged_at,
                        (.merge_commit_sha // .squash_commit_sha // .sha),

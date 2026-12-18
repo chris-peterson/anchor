@@ -19,6 +19,7 @@ just docs           # render the docs site and serve it locally
 
 just test           # every suite this platform runs, via tests/run-all.sh
 bash tests/<name>.test.sh                                  # one suite
+bash tests/check-forge-cli-contract.sh [github] [gitlab]   # the installed gh/glab against real CRs
 shellcheck hooks/*.sh scripts/*.sh scripts/review/*.sh scripts/review/modes/*.sh scripts/review/tools/*.sh scripts/review/hosts/*.sh tests/*.sh
 ```
 
@@ -29,6 +30,12 @@ to hold with a `# ci-platforms:` line in its own header; absent one it runs on
 linux and macos. Windows is opt-in, and the suites that claim it are the ones
 whose subject *is* the platform difference — which `mktemp` the shell resolves,
 whether the host ships `sha1sum`.
+
+The suites drive stub `gh` / `glab`, so they can't see a CLI release change its
+answer. `tests/check-forge-cli-contract.sh` can: it runs the scripts' reads
+against real CRs, and `.github/workflows/check-forge-cli-contract.yml` runs it
+daily on the latest release of each (FORGE-17). A new read a script makes gets
+a line there too.
 
 ## Layout
 

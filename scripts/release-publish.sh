@@ -32,6 +32,8 @@ set -euo pipefail
 
 # shellcheck source=lib/resolve-context.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 # shellcheck source=lib/forge-url.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
 
@@ -95,13 +97,13 @@ if [[ "$mode" == release ]]; then
     github)
       args+=(--title "${title:-$tag}")
       [[ -z "$target" ]] || args+=(--target "$target")
-      out=$(gh "${args[@]}" 2>&1) || die 70 "gh release create failed: ${out//$'\n'/ }"
+      out=$(anchor_forge gh "${args[@]}") || die 70 "gh release create failed: ${out//$'\n'/ }"
       url=$(gh release view "$tag" --json url -q .url 2>/dev/null || true)
       ;;
     gitlab)
       [[ -z "$title" ]] || args+=(--name "$title")
       [[ -z "$target" ]] || args+=(--ref "$target")
-      out=$(glab "${args[@]}" 2>&1) || die 70 "glab release create failed: ${out//$'\n'/ }"
+      out=$(anchor_forge glab "${args[@]}") || die 70 "glab release create failed: ${out//$'\n'/ }"
       # GitLab's release object carries no `url`; the web address is _links.self.
       url=$(glab release view "$tag" -F json 2>/dev/null | jq -r '._links.self // empty' 2>/dev/null || true)
       ;;
@@ -121,6 +123,7 @@ args=(workflow run "$workflow")
 for kv in "${inputs[@]}"; do
   args+=(-f "$kv")
 done
+# forge-stderr: the run URL is grepped out of whichever stream gh prints it on
 out=$(gh "${args[@]}" 2>&1) || die 70 "gh workflow run failed: ${out//$'\n'/ }"
 
 run_url=$(grep -Eo 'https://[^[:space:]]+/actions/runs/[0-9]+' <<<"$out" | head -1 || true)

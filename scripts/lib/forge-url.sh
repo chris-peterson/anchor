@@ -25,6 +25,9 @@
 # that token in an announcement, on the agent's stdout, and in whatever a
 # subscriber writes to disk.
 
+# shellcheck source=forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/forge-cli.sh"
+
 # Which forge, read from the whole remote URL with the same patterns
 # scripts/prepare-review.sh uses, so the two cannot disagree about a repo. A
 # self-hosted GitLab matches on its own name; a GitHub Enterprise host that
@@ -44,9 +47,9 @@ anchor_forge_of_origin() {
 anchor_forge_self() {
   local out
   case "$1" in
-    github) out=$(gh api user 2>&1) || { printf '%s\n' "$out"; return 1; }
+    github) out=$(anchor_forge gh api user) || { printf '%s\n' "$out"; return 1; }
             jq -r '.login // empty' <<<"$out" ;;
-    gitlab) out=$(glab api user 2>&1) || { printf '%s\n' "$out"; return 1; }
+    gitlab) out=$(anchor_forge glab api user) || { printf '%s\n' "$out"; return 1; }
             jq -r '.username // empty' <<<"$out" ;;
     *)      printf 'origin is neither GitHub nor GitLab\n'; return 1 ;;
   esac
@@ -59,8 +62,8 @@ anchor_forge_self() {
 anchor_cr_write_description() {
   local out
   case "$1" in
-    github) out=$(gh pr edit "$2" --body-file "$3" "${@:4}" 2>&1) ;;
-    gitlab) out=$(glab api -X PUT "projects/:fullpath/merge_requests/$2" -F "description=@$3" 2>&1) ;;
+    github) out=$(anchor_forge gh pr edit "$2" --body-file "$3" "${@:4}") ;;
+    gitlab) out=$(anchor_forge glab api -X PUT "projects/:fullpath/merge_requests/$2" -F "description=@$3") ;;
     *)      out="origin is neither GitHub nor GitLab"; false ;;
   esac || { printf '%s\n' "$out"; return 1; }
 }

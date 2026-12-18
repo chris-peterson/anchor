@@ -33,6 +33,9 @@ mkdir -p "$bin"
 cat > "$bin/gh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+# STUB_STDERR, when set, is written to stderr as the stub exits, the way gh
+# 2.108.0 prints a `hint: … gh event listen` block after a successful pr view.
+trap '[[ -z "${STUB_STDERR:-}" ]] || printf "%s\n" "$STUB_STDERR" >&2' EXIT
 case "${1:-}" in
   pr)   case "${2:-}" in
           view) [[ -s "$CR_JSON" ]] || { echo "no pull requests found" >&2; exit 1; }
@@ -56,6 +59,9 @@ EOF
 cat > "$bin/glab" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+# STUB_STDERR, when set, is written to stderr as the stub exits, the way gh
+# 2.108.0 prints a `hint: … gh event listen` block after a successful pr view.
+trap '[[ -z "${STUB_STDERR:-}" ]] || printf "%s\n" "$STUB_STDERR" >&2' EXIT
 case "${1:-}" in
   mr)   case "${2:-}" in
           view) [[ -s "$CR_JSON" ]] || { echo "no open merge request" >&2; exit 1; }
@@ -245,6 +251,24 @@ out=$(bash "$review_cr_sh" 7 --repo "$repo")
 git -C "$repo" rev-parse --verify --quiet "${head}^{commit}" >/dev/null \
   || fail "GitLab: CR head was not fetched into the checkout"
 ok "GitLab: resolves the MR and pins all three position SHAs"
+
+# --- The CLI's stderr is not part of what the script parses ------------------
+# gh 2.108.0 follows a successful `pr view` with a hint on stderr. Folded into
+# the captured JSON with `2>&1`, it made jq fail on the first line and stopped
+# every review before it started.
+export STUB_STDERR='hint: if you need to wait for this pull request to be reviewed, merged, or closed before continuing, use this instead of polling:
+    gh event listen --resource https://github.com/example/repo/pull/7'
+read -r chatty_repo chatty_base chatty_head <<<"$(make_repo github.com chatty pull 7)"
+gh_cr_json "$chatty_head" "$chatty_base" contributor OPEN false
+out=$(bash "$review_cr_sh" 7 --repo "$chatty_repo" 2>/dev/null) || fail "GitHub: a hint on stderr stopped the resolve: $out"
+[[ "$(key "$out" CR_IID)" == 7 && "$(key "$out" CR_HEAD_SHA)" == "$chatty_head" ]] \
+  || fail "GitHub: a hint on stderr changed what resolved: $out"
+gl_cr_json "$head" "$base" contributor opened false
+out=$(bash "$review_cr_sh" 7 --repo "$repo" 2>/dev/null) || fail "GitLab: a notice on stderr stopped the resolve: $out"
+[[ "$(key "$out" CR_IID)" == 7 && "$(key "$out" CR_HEAD_SHA)" == "$head" ]] \
+  || fail "GitLab: a notice on stderr changed what resolved: $out"
+unset STUB_STDERR
+ok "a CLI that writes to stderr on success still resolves the CR, on both forges"
 
 # --- A CR the invoking user wrote is reported as such ------------------------
 gl_cr_json "$head" "$base" reviewer opened false
