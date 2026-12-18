@@ -2063,14 +2063,17 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   linked worktree's directory, which is named for the worktree)
   and the change's size directly under the title, the base as `@` and its
   link; then the instructions, in one Review box drawn in solid lines with its
-  name in the top edge and a blank line on either side, in three sections of
-  keys, read from the viewer's own bindings: the previous and next change on
-  one row, the arrows cueing the direction; then noting a line and a file, one
-  key to a row in a column, and for a drafted file the key that opens it in
-  the editor (DIFF-45); then being done, `q` (done), `ZZ` (done, approve),
-  and `ZQ` (done, reject) in the same column (DIFF-42); and last, how to dismiss
-  the hints, which leaves the box holding the done rows. The box says only what
-  the reviewer does in this step, never what follows it. The commit, the
+  name in the top edge and a blank line on either side, holding the ways of
+  being done: `q` (done), `ZZ` (done, approve), and `ZQ` (done, reject), one
+  key to a row in a column (DIFF-42). The box says only what
+  the reviewer does in this step, never what follows it. While the hints are
+  on (CONFIG-21), the review shall list `(hints).md` after the context file,
+  where the keys sit in one box of their own, read from the viewer's own
+  bindings: the previous and next change on one row, the arrows cueing the
+  direction; then noting a line and a file, one key to a row in a column, and
+  for a drafted file the key that opens it in the editor (DIFF-45); and last,
+  that a note anywhere in the file stops showing it. A review showing the
+  context file alone runs without a tree and lists no hints file. The commit, the
   caller's own details, and the body follow every instruction. A review of a
   commit shall be titled `Commit`, since the reviewer approves its changes and
   its message together, with the message after the instructions under a
@@ -2078,23 +2081,22 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   reviewer reads it as the message rather than as the review's own title with
   prose after the box. A review
   round's read pass shall carry the same box in the table it writes, saying
-  after the note keys that the reviewer need not write the fix and may ask a
+  ahead of the done rows, while the hints are on, that the reviewer need not write the fix and may ask a
   question in a note, its `ZZ` done with nothing to add and its `ZQ` stopping
   the review. A review of items (a batch, a round's items pass) shall carry
-  one box for both kinds: after the note keys, answer each item on its note
+  one box for both kinds: answer each item on its note
   (accept it by doing nothing, edit it by saying what they want instead, skip
   it by saying `skip`) and note anywhere else to add something new; and `q`
   alone in the done section, done then confirm (DIFF-51), since the confirm
   dialog asks. A reply review (DIFF-37) shall put its table of replies between
   the size and the box.
   Every terminal draws solid box lines joined. A reviewer coming back to a
-  review cold reads what and how big it is first, a reviewer who knows how a
-  review works skips the box, the dismiss line sits in the one box it empties,
-  and what each way of ending the review does has to stand apart from the prose
-  around it. A batch and an items pass answer the same way, so a reviewer who
+  review cold reads what and how big it is first, a reviewer who knows the
+  keys never opens the file that lists them, and what each way of ending the
+  review does has to stand apart from the prose around it. A batch and an items pass answer the same way, so a reviewer who
   learned one has learned the other. Where a reviewer's note sits on the context file, the system shall
   return it with its line and that line's text, since the file is gone once the
-  review closes and a note on the keys or the size is not about the message.
+  review closes and a note on the size is not about the message.
 - **[DIFF-41]** Where a review carries the agent's notes on its own changes
   (COMMIT-23), the system shall preload them where the tool shows preloaded
   notes and open the review without them otherwise, report which in the probe
@@ -2310,25 +2312,28 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   the spelling that would be read, since the setting is otherwise inert and looks
   set.
 - **[CONFIG-21]** The system shall read `anchor.hints` as a boolean,
-  defaulting to `true`, with `anchor.edit.hints` overriding it for an `edit`
-  review and, for a `diff` review, the key of the Review box it shows:
-  `anchor.diff.hints` for the tool's own box, `anchor.review-read.hints` for a
-  review round's read pass, and `anchor.items.hints` for a review of items
-  (CONFIG-17). Where the value read is `false`, the system shall leave the
-  review tool's keys out of that context: the Review box (DIFF-40), and the
-  editor keys in an `edit` review's buffer (DIFF-39); and leave the Review box
-  holding its done rows (DIFF-42) alone, or for a review of items its `q` row,
-  since those are how the review ends and the prose around them explains what
-  the reviewer already knows. Each box says different things, so dismissing
-  one leaves the others showing. The keys and that
-  prose help a
-  reviewer new to the tool and repeat themselves on every review after that.
-  Where the reviewer leaves a note on the Review box's own text in a `diff`
-  review, other than on a choice, the system shall read it as a request to hide
-  that box's hints, report it apart from the comments and the verdict, naming
-  the box's key,
-  and say so in the box's last line, since a note is how a reviewer marks any
-  other text in the diff they want gone.
+  defaulting to `true`, as the one key for every review, `edit` and `diff`
+  alike, and shall report `anchor.edit.hints`, `anchor.diff.hints`,
+  `anchor.review-read.hints`, and `anchor.items.hints` as superseded by it
+  (CONFIG-19). Where it is `true`, a `diff` review shall list a `(hints).md`
+  file after its context file, holding the review tool's keys (DIFF-40), and an
+  `edit` review's buffer shall name the editor keys (DIFF-39), followed by the
+  command that turns them off. Where it is `false`, the system shall write no
+  hints file, leave the editor keys out, and leave the Review box holding its
+  done rows (DIFF-42), or for a review of items how to answer an item and its
+  `q` row, since those say how the review ends and what a note means, which no
+  setting makes the reviewer already know. Where the reviewer leaves a note
+  anywhere in `(hints).md`, the system shall itself set `anchor.hints` to
+  `false` in the global git config, report that apart from the comments and the
+  verdict, and where a config closer to the repo still sets it `true`, name
+  that file. The keys help a reviewer new to the tool and repeat themselves on
+  every review after that. One key, because a dismissal under one review's key
+  left every other kind of review still showing its hints, which reads as the
+  dismissal not holding. A file of their own, because a note on a file is how
+  a reviewer marks any text in the diff they want gone, and a whole file is a
+  target no line of the Review box shares. The script writes the key, because
+  the note is the reviewer's approval of that one write, and an agent's own
+  write to the global config is a call a session's permission check can refuse.
 
 ### FORGE — Forge integration & output
 

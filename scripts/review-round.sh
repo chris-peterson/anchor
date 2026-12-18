@@ -517,7 +517,7 @@ $where
 $(anchor_review_box \
   --about "Note anything you'd change; you don't need to write the fix.
 Ask a question in a note." \
-  review-read revdiff "done, nothing to add" "done, stop the review")
+  "done, nothing to add" "done, stop the review")
 " > "$root/$TABLE"
     if [[ -n "$threads" ]] && [[ "$(jq length "$threads")" -gt 0 ]]; then
       jq -r '"## Open threads",
@@ -534,7 +534,7 @@ This file, \`(context).md\`, is the guide to the review; it leaves the tree when
 the review closes.
 $where
 
-$(anchor_items_box revdiff)
+$(anchor_items_box)
 " \
         "| # | slug | severity | proposal | finding |" > "$root/$TABLE"
   fi

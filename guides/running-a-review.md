@@ -116,13 +116,12 @@ edit them with `e`, so a change made from the chat side lands under their
 edit, or reads back as something they wrote. More chat feedback before the
 review closes gets the same short acknowledgement and joins the pile.
 
-A request to stop showing the keys a review lists ("hide hints", "hide diff
-hints", "dismiss the hints") isn't feedback on the change, and neither is a note
-the reviewer leaves on the Review box's own instructions ("hide this", "remove
-me", "close"), which comes back as `REVIEW_HIDE_HINTS=<slug>`: run
+A request in chat to stop showing the keys a review lists ("hide hints",
+"dismiss the hints") isn't feedback on the change: run
 `git config --global anchor.hints false`, say so in a line, and leave the
-review open. A request naming one mode ("hide the revdiff hints") sets that
-mode's key, `anchor.diff.hints` or `anchor.edit.hints`, instead.
+review open. If that write is refused, give the user the command to run with
+`!` rather than retrying it another way. There is one key for every kind of
+review; `anchor.diff.hints` and the other per-review keys no longer exist.
 
 When the review closes, apply both sets of feedback, then **open a second
 review** of the revised changeset or draft, and proceed only on that review's
@@ -138,11 +137,15 @@ last lines carry:
 
 - `REVIEW_VERDICT`: `approved`, `changes-requested`, `rejected`,
   `incomplete`, or `no-verdict`.
-- `REVIEW_HIDE_HINTS=<slug>`, only where the reviewer left a note on the Review
-  box's instructions, naming that box: `diff`, `review-read` (a review round's
-  read pass), or `items` (a batch, or a round's items pass). It is neither a
-  comment nor a choice: run `git config --global anchor.<slug>.hints false`, say
-  so in a line, and act on the verdict as if the note weren't there.
+- `REVIEW_HINTS_HIDDEN`, only where the reviewer left a note on `(hints).md`.
+  The script has already acted on it, so run nothing. `true`: it saved
+  `anchor.hints false` in the global config; say so in a line. `failed`: the
+  save failed; give the user `git config --global anchor.hints false` to run
+  with `!`. Either way the note is neither a comment nor a choice: act on the
+  verdict as if it weren't there.
+- `REVIEW_HINTS_SHADOWED=<path>`, beside `REVIEW_HINTS_HIDDEN=true` where a
+  config closer to the repo still sets `anchor.hints true`: name that file in
+  the same line, since the hints keep showing there.
 - `REVIEW_OUTPUT`: compact JSON carrying `verdict`, `mode`, `tool`,
   `comments[]`, `editedFields[]`, `approveIntent`, `capabilities`, and `raw` (the
   DIFF contract in `SPEC.md`). Each comment is `{body, target, file?, startLine?, endLine?,
