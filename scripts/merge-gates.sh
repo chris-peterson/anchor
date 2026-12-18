@@ -85,6 +85,8 @@ set -euo pipefail
 here="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=lib/resolve-context.sh
 source "$here/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$here/lib/forge-cli.sh"
 # shellcheck source=lib/forge-url.sh
 source "$here/lib/forge-url.sh"
 # shellcheck source=lib/tmpfile.sh
@@ -134,7 +136,7 @@ emit() { printf '%s=%s\n' "$1" "$2"; }
 
 if [[ "$forge" == github ]]; then
   fields=number,url,title,state,isDraft,headRefOid,headRefName,baseRefName,baseRefOid,author,body,mergeable,mergeStateStatus,reviewDecision,commits,statusCheckRollup
-  view=$(gh pr view ${cr:+"$cr"} --json "$fields" 2>&1) || die "could not read the CR" "$view"
+  view=$(anchor_forge gh pr view ${cr:+"$cr"} --json "$fields") || die "could not read the CR" "$view"
   number=$(jq -r '.number' <<<"$view")
   cr_ref="#$number"
   url=$(jq -r '.url' <<<"$view")
@@ -146,7 +148,7 @@ if [[ "$forge" == github ]]; then
   target_branch=$(jq -r '.baseRefName' <<<"$view")
   commits=$(jq -r '.commits | length' <<<"$view")
 else
-  view=$(glab mr view ${cr:+"$cr"} --output json 2>&1) || die "could not read the CR" "$view"
+  view=$(anchor_forge glab mr view ${cr:+"$cr"} --output json) || die "could not read the CR" "$view"
   number=$(jq -r '.iid' <<<"$view")
   cr_ref="!$number"
   url=$(jq -r '.web_url' <<<"$view")
@@ -156,7 +158,7 @@ else
   head_sha=$(jq -r '.sha' <<<"$view")
   source_branch=$(jq -r '.source_branch' <<<"$view")
   target_branch=$(jq -r '.target_branch' <<<"$view")
-  commits_json=$(glab api --paginate "projects/:fullpath/merge_requests/$number/commits?per_page=100" 2>&1) \
+  commits_json=$(anchor_forge glab api --paginate "projects/:fullpath/merge_requests/$number/commits?per_page=100") \
     || die "could not read the CR's commits" "$commits_json"
   commits=$(jq -s 'add | length' <<<"$commits_json")
 fi
@@ -253,9 +255,9 @@ mergeable_detail() {
 
 reread_view() {
   if [[ "$forge" == github ]]; then
-    view=$(gh pr view "$number" --json "$fields" 2>&1) || die "could not re-read the CR" "$view"
+    view=$(anchor_forge gh pr view "$number" --json "$fields") || die "could not re-read the CR" "$view"
   else
-    view=$(glab mr view "$number" --output json 2>&1) || die "could not re-read the CR" "$view"
+    view=$(anchor_forge glab mr view "$number" --output json) || die "could not re-read the CR" "$view"
   fi
 }
 
@@ -326,7 +328,7 @@ if [[ "$forge" == github ]]; then
     *)                 approvals=none;              approvals_detail="no approval rules" ;;
   esac
 else
-  appr=$(glab api "projects/:fullpath/merge_requests/$number/approvals" 2>&1) \
+  appr=$(anchor_forge glab api "projects/:fullpath/merge_requests/$number/approvals") \
     || die "could not read the CR's approvals" "$appr"
   required=$(jq -r '.approvals_required // 0' <<<"$appr")
   left=$(jq -r '.approvals_left // 0' <<<"$appr")
@@ -402,11 +404,11 @@ emit UNREVIEWED "$unreviewed"
 if [[ "$forge" == github ]]; then
   # {owner} and {repo} are filled in by gh from the checkout's remote.
   # shellcheck disable=SC2016  # $owner etc. are GraphQL variables, not shell ones
-  raw=$(gh api graphql -F owner='{owner}' -F repo='{repo}' -F pr="$number" -f query='
+  raw=$(anchor_forge gh api graphql -F owner='{owner}' -F repo='{repo}' -F pr="$number" -f query='
     query($owner:String!,$repo:String!,$pr:Int!){
       repository(owner:$owner,name:$repo){pullRequest(number:$pr){
         reviewThreads(first:100){nodes{isResolved path line
-          comments(first:1){nodes{author{login __typename} body}}}}}}}' 2>&1) \
+          comments(first:1){nodes{author{login __typename} body}}}}}}}') \
     || die "could not read the CR's review threads" "$raw"
   threads=$(jq -c '[.data.repository.pullRequest.reviewThreads.nodes[]
       | select(.isResolved | not)
@@ -414,7 +416,7 @@ if [[ "$forge" == github ]]; then
       | select($c.author.__typename != "Bot")
       | {path, line, author: $c.author.login, body: ($c.body | .[0:120])}]' <<<"$raw")
 else
-  raw=$(glab api --paginate "projects/:fullpath/merge_requests/$number/discussions?per_page=100" 2>&1) \
+  raw=$(anchor_forge glab api --paginate "projects/:fullpath/merge_requests/$number/discussions?per_page=100") \
     || die "could not read the CR's review threads" "$raw"
   threads=$(jq -cs '[.[][]
       | select(.notes[0].system | not)
@@ -441,7 +443,7 @@ method=merge
 squash=0
 setting=""
 if [[ "$forge" == github ]]; then
-  allowed=$(gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed 2>&1) \
+  allowed=$(anchor_forge gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed) \
     || die "could not read the repo's merge settings" "$allowed"
   if [[ "$(jq -r '.mergeCommitAllowed' <<<"$allowed")" != true ]]; then
     if [[ "$(jq -r '.rebaseMergeAllowed' <<<"$allowed")" == true ]]; then
@@ -454,7 +456,7 @@ if [[ "$forge" == github ]]; then
     fi
   fi
 else
-  project=$(glab api "projects/:fullpath" 2>&1) || die "could not read the project's merge settings" "$project"
+  project=$(anchor_forge glab api "projects/:fullpath") || die "could not read the project's merge settings" "$project"
   method=$(jq -r '.merge_method // "merge"' <<<"$project")
   case "$method" in
     ff)           setting="the project's merge method is fast-forward" ;;

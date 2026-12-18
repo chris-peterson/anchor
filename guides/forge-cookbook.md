@@ -249,6 +249,25 @@ either run a follow-up command that takes usernames (`glab mr update <iid>
 pass a JSON body via `--input` (the same trap exists for nested objects —
 see the line-anchored discussion section).
 
+## Read a CLI's answer from stdout alone
+
+Both CLIs print notices to stderr when a call succeeds: gh 2.108.0 follows
+`gh pr view` with a `hint: … gh event listen` block, and glab announces its own
+updates. A capture written `out=$(gh … 2>&1)` hands that notice to the next `jq`
+with the JSON, which fails on a parse error although the forge answered. In a
+script, capture through `anchor_forge` (`scripts/lib/forge-cli.sh`): stdout
+alone on success, and the CLI's stderr, then its stdout, on failure, for the
+error message.
+
+```bash
+json=$(anchor_forge gh pr view 7 --json number,headRefOid) \
+  || die "gh pr view failed: $(head -1 <<<"$json")"
+```
+
+Merge the streams only for a command that answers on stderr (`gh auth status`),
+with a `# forge-stderr: <why>` comment on the line above;
+`tests/forge-cli.test.sh` fails any other merged capture (FORGE-16).
+
 ## Multi-line bodies: write a file, pass it with -F / --body-file
 
 For any body with tables, code blocks, or fenced content, write it to a temp

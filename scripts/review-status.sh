@@ -63,6 +63,8 @@ set -euo pipefail
 
 # shellcheck source=lib/resolve-context.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 # shellcheck source=lib/forge-url.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
 # shellcheck source=lib/tmpfile.sh
@@ -163,7 +165,7 @@ fi
 desc=$(anchor_tmpfile cr-review-status md)
 case "$forge" in
   github)
-    view=$(gh pr view "$cr" --json author,body,baseRefOid,headRefOid,isDraft,url 2>&1) || die "could not read the CR" "$view"
+    view=$(anchor_forge gh pr view "$cr" --json author,body,baseRefOid,headRefOid,isDraft,url) || die "could not read the CR" "$view"
     cr_url=$(jq -r '.url // empty' <<<"$view")
     draft=$(jq -r '.isDraft // false' <<<"$view")
     author=$(jq -r '.author.login // empty' <<<"$view")
@@ -172,7 +174,7 @@ case "$forge" in
     jq -r '.body // ""' <<<"$view" > "$desc"
     ;;
   gitlab)
-    view=$(glab mr view "$cr" --output json 2>&1) || die "could not read the CR" "$view"
+    view=$(anchor_forge glab mr view "$cr" --output json) || die "could not read the CR" "$view"
     author=$(jq -r '.author.username // empty' <<<"$view")
     cr_url=$(jq -r '.web_url // empty' <<<"$view")
     cr_base=$(jq -r '.diff_refs.base_sha' <<<"$view")

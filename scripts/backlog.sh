@@ -113,6 +113,8 @@ set -euo pipefail
 
 # shellcheck source=lib/resolve-context.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 # shellcheck source=lib/forge-url.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
 # shellcheck source=lib/tmpfile.sh
@@ -174,7 +176,7 @@ fail() {
 # forge <cmd...> — run a CLI call, failing the run with its output.
 forge_read() {
   local out
-  out=$("$@" 2>&1) || fail "$out"
+  out=$(anchor_forge "$@") || fail "$out"
   printf '%s\n' "$out"
 }
 
@@ -200,8 +202,8 @@ if [[ "$forge" == github ]]; then
   cr_fields=number,title,url,body,headRefName,headRefOid,isDraft,author,updatedAt
   # closingIssuesReferences arrived later than the rest; an older gh that
   # doesn't know it still links through the description and branch.
-  if open_crs=$(gh pr list --state open --limit 100 --json "$cr_fields,closingIssuesReferences" \
-                  "${repo_flag[@]+"${repo_flag[@]}"}" 2>&1); then
+  if open_crs=$(anchor_forge gh pr list --state open --limit 100 --json "$cr_fields,closingIssuesReferences" \
+                  "${repo_flag[@]+"${repo_flag[@]}"}"); then
     merged_crs=$(forge_read gh pr list --state merged --limit 50 --json "$cr_fields,closingIssuesReferences" \
                    "${repo_flag[@]+"${repo_flag[@]}"}")
   elif grep -q 'closingIssuesReferences' <<<"$open_crs"; then
@@ -245,7 +247,7 @@ if [[ -z "$project" ]]; then
         | group_by(.name) | map(max_by(.ts))')
 elif [[ "$forge" == github ]]; then
   slug="${project#*://}"; slug="${slug#github.com/}"; slug="${slug%.git}"
-  if out=$(gh api "repos/$slug/branches?per_page=100" 2>&1); then
+  if out=$(anchor_forge gh api "repos/$slug/branches?per_page=100"); then
     branches=$(jq '[.[] | {name, ts: 0}]' <<<"$out")
     branch_source=forge
   else
@@ -254,8 +256,8 @@ elif [[ "$forge" == github ]]; then
 else
   host_path="${project#*://}"; host_path="${host_path%.git}"
   path="${host_path#*/}"
-  if out=$(glab api --hostname "${host_path%%/*}" \
-             "projects/${path//\//%2F}/repository/branches?per_page=100" 2>&1); then
+  if out=$(anchor_forge glab api --hostname "${host_path%%/*}" \
+             "projects/${path//\//%2F}/repository/branches?per_page=100"); then
     branches=$(jq '[.[] | {name, ts: ((.commit.committed_date // "")[0:19] + "Z" | fromdateiso8601? // 0)}]' <<<"$out")
     branch_source=forge
   else

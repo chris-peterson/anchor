@@ -97,6 +97,8 @@ set -euo pipefail
 
 # shellcheck source=lib/resolve-context.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 # shellcheck source=lib/stack.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/stack.sh"
 # shellcheck source=lib/forge-url.sh
@@ -171,8 +173,8 @@ open_crs_json() {
   local out
   case "$forge" in
     github)
-      out=$(gh pr list --state open --limit 100 --json \
-        number,title,url,headRefName,headRefOid,baseRefName,isDraft,author,reviewDecision,mergeStateStatus,statusCheckRollup 2>&1) \
+      out=$(anchor_forge gh pr list --state open --limit 100 --json \
+        number,title,url,headRefName,headRefOid,baseRefName,isDraft,author,reviewDecision,mergeStateStatus,statusCheckRollup) \
         || forge_fail "gh pr list failed" "$out"
       jq -c '
         def checks:
@@ -193,7 +195,7 @@ open_crs_json() {
                      "BEHIND": "behind", "BLOCKED": "blocked", "DRAFT": "ok"}[.mergeStateStatus // ""] // "unknown")
           } ]' <<<"$out" ;;
     gitlab)
-      out=$(glab mr list --output json --per-page 100 2>&1) || forge_fail "glab mr list failed" "$out"
+      out=$(anchor_forge glab mr list --output json --per-page 100) || forge_fail "glab mr list failed" "$out"
       jq -c '[ .[] | {
             num: .iid, title: .title, url: .web_url, head: .source_branch, sha: .sha,
             target: .target_branch, draft: (.draft // false), author: (.author.username // ""),
@@ -253,9 +255,9 @@ stacked_on() {
 gitlab_details() {
   local iid out pipe approvals
   for iid in "$@"; do
-    out=$(glab api "projects/:fullpath/merge_requests/$iid" 2>&1) || forge_fail "glab api merge_requests/$iid failed" "$out"
+    out=$(anchor_forge glab api "projects/:fullpath/merge_requests/$iid") || forge_fail "glab api merge_requests/$iid failed" "$out"
     pipe=$(jq -r '.head_pipeline.status // ""' <<<"$out")
-    approvals=$(glab api "projects/:fullpath/merge_requests/$iid/approvals" 2>&1) \
+    approvals=$(anchor_forge glab api "projects/:fullpath/merge_requests/$iid/approvals") \
       || forge_fail "glab api merge_requests/$iid/approvals failed" "$approvals"
     jq -cn --argjson n "$iid" --arg p "$pipe" --argjson a "$approvals" '{
       num: $n,
@@ -315,8 +317,8 @@ native_state() {
   local q="" n out
   for n in "$@"; do q+=" p$n: pullRequest(number: $n) { stack { number } }"; done
   # shellcheck disable=SC2016  # GraphQL variables, not shell ones
-  if ! out=$(gh api graphql -F owner='{owner}' -F name='{repo}' \
-      -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {'"$q"' } }' 2>&1); then
+  if ! out=$(anchor_forge gh api graphql -F owner='{owner}' -F name='{repo}' \
+      -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {'"$q"' } }'); then
     if grep -q "doesn't exist on type" <<<"$out"; then
       native=unsupported
       return 0
@@ -519,8 +521,8 @@ cmd_retarget() {
   fi
 
   case "$forge" in
-    github) out=$(gh pr edit "$num" --base "$to" 2>&1) || forge_fail "gh pr edit --base failed" "$out" ;;
-    gitlab) out=$(glab mr update "$num" --target-branch "$to" 2>&1) || forge_fail "glab mr update --target-branch failed" "$out" ;;
+    github) out=$(anchor_forge gh pr edit "$num" --base "$to") || forge_fail "gh pr edit --base failed" "$out" ;;
+    gitlab) out=$(anchor_forge glab mr update "$num" --target-branch "$to") || forge_fail "glab mr update --target-branch failed" "$out" ;;
   esac
   printf 'RETARGET=done\n'
 }
@@ -559,7 +561,7 @@ cmd_link() {
   has_gh_stack || die "linking needs the gh-stack extension: gh extension install github/gh-stack"
 
   # shellcheck disable=SC2046  # PR numbers, one word each
-  out=$(gh stack link --base "$default_branch" $(jq -r '.nums[]' <<<"$chain") 2>&1) \
+  out=$(anchor_forge gh stack link --base "$default_branch" $(jq -r '.nums[]' <<<"$chain")) \
     || forge_fail "gh stack link failed" "$out"
   # shellcheck disable=SC2046
   native_state $(jq -r '.nums[]' <<<"$chain")

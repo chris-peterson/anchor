@@ -2395,6 +2395,22 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   being asked to look at it. The system shall change the assignee of an open CR
   or issue only where the user asks to reassign it; while a CR or issue is
   being created, assigning it sets its assignee.
+- **[FORGE-16]** When a script reads a forge CLI's output, the system shall read
+  the CLI's stdout alone where the call succeeds, and shall report its stderr
+  where the call fails. Both CLIs write notices to stderr on success (gh 2.108.0
+  follows `gh pr view` with a `gh event listen` hint, glab announces its
+  updates), and a notice read with the JSON stops the script on a parse error
+  with the forge having answered. A call whose answer arrives on stderr, such as
+  `gh auth status`, is the exception, and says so where it reads both streams.
+- **[FORGE-17]** The project shall check, daily and on each change to its
+  scripts, that the latest released gh and glab still answer the reads its
+  scripts make, against real CRs both open and finished, and still take the
+  flags it passes to the writes it can't run, and shall fail the check where
+  either one doesn't. The suites drive the scripts against stub CLIs, which
+  pass whatever a new release does; a CLI whose answer changes stops every
+  session at once, each going on in its own way, so the break has to surface
+  in CI first. What a CLI writes to stderr on a success is reported without
+  failing the check (FORGE-16).
 
 ### EVENTS — Announcements to sibling plugins
 

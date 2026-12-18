@@ -58,6 +58,8 @@ set -euo pipefail
 
 # shellcheck source=lib/resolve-context.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 # shellcheck source=lib/backup.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/backup.sh"
 # shellcheck source=lib/forge-url.sh
@@ -103,15 +105,15 @@ echo "FORGE=$forge"
 target=()
 [[ -z "$cr" ]] || target=("$cr")
 if [[ "$forge" == github ]]; then
-  if ! view=$(gh pr view "${target[@]+"${target[@]}"}" \
-        --json url,isDraft,number,title,state,headRefOid,headRefName 2>&1); then
+  if ! view=$(anchor_forge gh pr view "${target[@]+"${target[@]}"}" \
+        --json url,isDraft,number,title,state,headRefOid,headRefName); then
     echo "READY_ERROR=could not read CR ${cr:-for this branch}: $view" >&2
     exit 70
   fi
   read_fields='[.url, (.isDraft // false | tostring), (.number // "" | tostring), .title // "",
                 (.state // "" | ascii_downcase), .headRefOid // "", .headRefName // ""]'
 else
-  if ! view=$(glab mr view "${target[@]+"${target[@]}"}" --output json 2>&1); then
+  if ! view=$(anchor_forge glab mr view "${target[@]+"${target[@]}"}" --output json); then
     echo "READY_ERROR=could not read CR ${cr:-for this branch}: $view" >&2
     exit 70
   fi
@@ -172,12 +174,12 @@ fi
 # Both forges name the target state rather than toggling it, so this is safe to
 # reach twice; the inverse is its own flag.
 if [[ "$forge" == github ]]; then
-  if ! err=$(gh pr ready "$cr" 2>&1); then
+  if ! err=$(anchor_forge gh pr ready "$cr"); then
     echo "READY_ERROR=could not mark CR $cr ready: $err" >&2
     exit 70
   fi
 else
-  if ! err=$(glab mr update "$cr" --ready 2>&1); then
+  if ! err=$(anchor_forge glab mr update "$cr" --ready); then
     echo "READY_ERROR=could not mark CR $cr ready: $err" >&2
     exit 70
   fi

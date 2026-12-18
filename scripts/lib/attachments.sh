@@ -33,6 +33,9 @@
 #     references to one file upload it once, and gh refuses a file attached twice).
 #     On failure prints one line saying why and returns 1, <body-file> untouched.
 
+# shellcheck source=forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/forge-cli.sh"
+
 # The minimum gh that has --attach.
 ANCHOR_GH_ATTACH_MIN=2.99.0
 
@@ -114,11 +117,11 @@ anchor_host_body_images() {
       done
       ;;
     gitlab)
-      out=$(glab api "projects/:fullpath" 2>&1) || { printf 'could not read the project to upload images to: %s\n' "${out//$'\n'/ }"; return 1; }
+      out=$(anchor_forge glab api "projects/:fullpath") || { printf 'could not read the project to upload images to: %s\n' "${out//$'\n'/ }"; return 1; }
       project_id=$(jq -r '.id // empty' <<<"$out")
       [[ -n "$project_id" ]] || { printf 'the project has no id to upload images to\n'; return 1; }
       for i in "${!paths[@]}"; do
-        out=$(glab api --method POST "projects/$project_id/uploads" --form "file=@${paths[i]}" 2>&1) \
+        out=$(anchor_forge glab api --method POST "projects/$project_id/uploads" --form "file=@${paths[i]}") \
           || { printf 'could not upload %s: %s\n' "${paths[i]}" "${out//$'\n'/ }"; return 1; }
         url=$(jq -r '.url // empty' <<<"$out")
         [[ -n "$url" ]] || { printf 'uploading %s returned no url\n' "${paths[i]}"; return 1; }

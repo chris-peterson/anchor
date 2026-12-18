@@ -103,6 +103,8 @@ set -euo pipefail
 
 # shellcheck source=lib/resolve-context.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 # shellcheck source=lib/tmpfile.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/tmpfile.sh"
 # shellcheck source=lib/review-status.sh
@@ -184,9 +186,9 @@ if [[ -z "$cr_ref" ]]; then
 fi
 if [[ -n "$branch" ]]; then
   case "$forge" in
-    github) found=$(gh pr list --head "$branch" --state all --limit 1 --json number 2>&1) \
+    github) found=$(anchor_forge gh pr list --head "$branch" --state all --limit 1 --json number) \
               || die "gh pr list failed: $(head -1 <<<"$found")" ;;
-    gitlab) found=$(glab mr list --source-branch "$branch" --all --output json 2>&1) \
+    gitlab) found=$(anchor_forge glab mr list --source-branch "$branch" --all --output json) \
               || die "glab mr list failed: $(head -1 <<<"$found")" ;;
   esac
   found=$(jq length <<<"$found" 2>/dev/null) || die "could not read the CRs for $branch"
@@ -205,7 +207,7 @@ resolve_cr() {
     github)
       args=(--json 'number,url,title,author,isDraft,state,headRefOid,baseRefOid,body')
       [[ -n "$cr_ref" ]] && args=("$cr_ref" "${args[@]}")
-      json=$(gh pr view "${args[@]}" 2>&1) || die "gh pr view failed: $(head -1 <<<"$json")"
+      json=$(anchor_forge gh pr view "${args[@]}") || die "gh pr view failed: $(head -1 <<<"$json")"
       cr_iid=$(jq -r '.number // empty' <<<"$json")
       [[ -n "$cr_iid" ]] || die "no change request resolved from '${cr_ref:-the current branch}'"
       cr_url=$(jq -r '.url // empty' <<<"$json")
@@ -221,7 +223,7 @@ resolve_cr() {
     gitlab)
       args=(--output json)
       [[ -n "$cr_ref" ]] && args=("$cr_ref" "${args[@]}")
-      json=$(glab mr view "${args[@]}" 2>&1) || die "glab mr view failed: $(head -1 <<<"$json")"
+      json=$(anchor_forge glab mr view "${args[@]}") || die "glab mr view failed: $(head -1 <<<"$json")"
       cr_iid=$(jq -r '.iid // empty' <<<"$json" 2>/dev/null || true)
       [[ -n "$cr_iid" ]] || die "no change request resolved from '${cr_ref:-the current branch}'"
       cr_url=$(jq -r '.web_url // empty' <<<"$json")
@@ -268,11 +270,11 @@ resolve_cr() {
       owner="${project%%/*}"; repo_name="${project#*/}"
       # GraphQL variables, not shell ones: the single quotes are deliberate.
       # shellcheck disable=SC2016
-      threads=$(gh api graphql -f query='query($owner:String!,$repo:String!,$pr:Int!){
+      threads=$(anchor_forge gh api graphql -f query='query($owner:String!,$repo:String!,$pr:Int!){
         repository(owner:$owner,name:$repo){pullRequest(number:$pr){
           reviewThreads(first:100){nodes{id isResolved path line
             comments(first:50){nodes{author{login} body}}}}}}}' \
-        -f owner="$owner" -f repo="$repo_name" -F pr="$cr_iid" 2>&1) \
+        -f owner="$owner" -f repo="$repo_name" -F pr="$cr_iid") \
         || die "could not read the CR's review threads: $(head -1 <<<"$threads")"
       jq --arg self "$self" '[.data.repository.pullRequest.reviewThreads.nodes[]
         | select(.isResolved | not)
@@ -284,7 +286,7 @@ resolve_cr() {
     gitlab)
       gl_args=(api)
       [[ "$host" == "gitlab.com" ]] || gl_args+=(--hostname "$host")
-      threads=$(glab "${gl_args[@]}" "projects/$(jq -rn --arg p "$project" '$p | @uri')/merge_requests/${cr_iid}/discussions?per_page=100" 2>&1) \
+      threads=$(anchor_forge glab "${gl_args[@]}" "projects/$(jq -rn --arg p "$project" '$p | @uri')/merge_requests/${cr_iid}/discussions?per_page=100") \
         || die "could not read the MR's discussions: $(head -1 <<<"$threads")"
       jq --arg self "$self" '[.[] | select(.notes[0].system == false)
         | select([.notes[] | .resolvable and (.resolved | not)] | any)
