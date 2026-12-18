@@ -73,6 +73,8 @@
 
 # shellcheck source=../../lib/review-host.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/review-host.sh"
+# shellcheck source=../../lib/hints.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/hints.sh"
 
 # Emit a `no-verdict` for a cause the host owns, naming it rather than numbering
 # it — the number would attribute to the tool a status it never returned.
@@ -203,8 +205,8 @@ emit_review() {
 
   local returned verdict hide_hints
   returned=$(diff_tool_comments "$out_file" "$desc_file")
-  # A note on the Review box's own instructions is the reviewer dismissing them,
-  # as they would any text in the diff: neither feedback nor a choice (CONFIG-21).
+  # A note on (hints).md is the reviewer dismissing the keys, as they would any
+  # text in the diff: neither feedback nor a choice (CONFIG-21).
   hide_hints=$(jq -r 'any(.[]; .target == "hints")' <<<"$returned")
   returned=$(jq -c 'map(select(.target != "hints"))' <<<"$returned")
   # revdiff returns every preloaded note it still holds, so a note returned as
@@ -364,7 +366,18 @@ emit_review() {
   if [[ -n "$unstaged" ]]; then
     while IFS= read -r p; do echo "REVIEW_UNSTAGED=$p"; done <<<"$unstaged"
   fi
-  [[ "$hide_hints" != true ]] || echo "REVIEW_HIDE_HINTS=${review_hints_slug:-diff}"
+  # The note is the reviewer's approval of the write, so it is made here rather
+  # than handed to the agent, whose own write to the global config a permission
+  # check can refuse. A key closer to the repo that still shows them is named.
+  if [[ "$hide_hints" == true ]]; then
+    local shadow
+    if shadow=$(anchor_hints_hide); then
+      echo "REVIEW_HINTS_HIDDEN=true"
+      [[ -z "$shadow" ]] || echo "REVIEW_HINTS_SHADOWED=$shadow"
+    else
+      echo "REVIEW_HINTS_HIDDEN=failed"
+    fi
+  fi
   echo "REVIEW_VERDICT=$verdict"
   echo "REVIEW_OUTPUT=$out"
 }

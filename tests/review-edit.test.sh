@@ -955,7 +955,7 @@ grep -q '│ `ZZ` approve' "$EDITOR_BUFFER_CAPTURE" || fail "the buffer should n
 grep -q '│ `ZQ` or `:cq` reject it (exit code 1)' "$EDITOR_BUFFER_CAPTURE" || fail "the buffer should name the chord and status that reject: $(cat "$EDITOR_BUFFER_CAPTURE")"
 # shellcheck disable=SC2016
 grep -q '│ `ZD` ask for changes in revdiff (saves, then exit code 3)' "$EDITOR_BUFFER_CAPTURE" || fail "the buffer should name the chord and status that switch: $(cat "$EDITOR_BUFFER_CAPTURE")"
-grep -q 'hide hints' "$EDITOR_BUFFER_CAPTURE"    || fail "the buffer should say how to hide the keys: $(cat "$EDITOR_BUFFER_CAPTURE")"
+grep -qF 'git config --global anchor.hints false' "$EDITOR_BUFFER_CAPTURE" || fail "the buffer should say how to hide the keys: $(cat "$EDITOR_BUFFER_CAPTURE")"
 [ "$(head -1 "$REVDIFF_NEW_CAPTURE")" = '# Edited first' ] || fail "the viewer should show the draft as saved: $(cat "$REVDIFF_NEW_CAPTURE")"
 [ "$(verdict_of "$o")" = changes-requested ]       || fail "a note in the viewer -> changes-requested: $o"
 [ "$(jq -r .mode <<<"$j")" = diff ]                || fail "the result is the viewer's: $j"
@@ -985,13 +985,13 @@ untouched "a switch made without saving"
 [ "$(jq '.editedFields|length' <<<"$j")" = 0 ]     || fail "nothing was edited: $j"
 ok "annotate: switching without saving shows the draft as drafted"
 
-git -C "$repo" config anchor.edit.hints false
+git -C "$repo" config anchor.hints false
 EDITOR_STUB_MODE=save run --skill prepare-review --mode edit --files "$nothing" "$draft" >/dev/null
-! grep -q 'ZQ\|ZD\|hide hints' "$EDITOR_BUFFER_CAPTURE" || fail "anchor.edit.hints=false drops the keys: $(cat "$EDITOR_BUFFER_CAPTURE")"
+! grep -q 'ZQ\|ZD\|anchor.hints' "$EDITOR_BUFFER_CAPTURE" || fail "anchor.hints=false drops the keys: $(cat "$EDITOR_BUFFER_CAPTURE")"
 grep -q 'quit with exit code 3, and the' "$EDITOR_BUFFER_CAPTURE" \
   || fail "the switch itself stays when the keys are hidden: $(cat "$EDITOR_BUFFER_CAPTURE")"
-git -C "$repo" config --unset anchor.edit.hints
-ok "annotate: anchor.edit.hints=false drops the editor keys and keeps the switch"
+git -C "$repo" config --unset anchor.hints
+ok "annotate: anchor.hints=false drops the editor keys and keeps the switch"
 
 git -C "$repo" config anchor.diff.tool bogus-viewer
 EDITOR_STUB_MODE=save run --skill prepare-review --mode edit --files "$nothing" "$draft" >/dev/null 2>&1

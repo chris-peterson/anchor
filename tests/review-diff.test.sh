@@ -59,10 +59,11 @@ export ANCHOR_HOST_RUNNER="$bin/stub-host-runner.sh"
 # adapter deletes on return) to $REVDIFF_DESC_CAPTURE, writes
 # $REVDIFF_STUB_OUTPUT to the --output file the adapter named, and exits
 # $REVDIFF_STUB_RC. It also adds a note on the line of (context).md's Review
-# box that REVDIFF_STUB_CHOOSE names (accept, reject, both, hide, or empty for
-# none; accept when unset), as a reviewer choosing does, exiting 10 for it.
-# With $REVDIFF_STUB_EDIT, it writes that text over each file it shows but the
-# context file, as `e` in revdiff does. Its other direct call is --dump-keys,
+# box that REVDIFF_STUB_CHOOSE names (accept, reject, both, or empty for none;
+# accept when unset), as a reviewer choosing does, exiting 10 for it; `hide`
+# notes (hints).md instead, where it was shown. With $REVDIFF_STUB_EDIT, it
+# writes that text over each file it shows but the context and hints files, as
+# `e` in revdiff does. Its other direct call is --dump-keys,
 # answered with a remapped next-change key.
 cat > "$bin/revdiff" <<'EOF'
 #!/usr/bin/env bash
@@ -89,7 +90,8 @@ for a in "$@"; do
   case "$a" in
     --output=*) out="${a#*=}" ;;
     --keys=*) [ -n "${REVDIFF_KEYS_CAPTURE:-}" ] && cp "${a#*=}" "$REVDIFF_KEYS_CAPTURE" ;;
-    --only=*) [ -n "${REVDIFF_STUB_EDIT:-}" ] && [ "${a#*=}" != "(context).md" ] \
+    --only=*) shown_files="${shown_files:-}|${a#*=}"
+              [ -n "${REVDIFF_STUB_EDIT:-}" ] && [ "${a#*=}" != "(context).md" ] && [ "${a#*=}" != "(hints).md" ] \
                 && printf '%s\n' "$REVDIFF_STUB_EDIT" > "${a#*=}" ;;
     --description-file=*)
       desc="${a#*=}"
@@ -101,7 +103,11 @@ for c in ${REVDIFF_STUB_CHOOSE-accept}; do
   case "$c" in
     accept) pat='│ `ZZ`' ;;
     reject) pat='│ `ZQ`' ;;
-    hide) pat='Add a note on this line to dismiss' ;;
+    hide) case "${shown_files:-}|" in *"|(hints).md|"*)
+            body="${body:+$body$'\n\n'}## (hints).md (file-level)"$'\n'"I know these"
+            [ "$rc" != 0 ] || rc=10 ;;
+          esac
+          continue ;;
     *) continue ;;
   esac
   n=$(grep -n -F -- "$pat" "(context).md" 2>/dev/null | head -1 | cut -d: -f1)
@@ -113,6 +119,10 @@ done
 # The tree as the reviewer saw it: the context file, and what git reports.
 if [ -n "${REVDIFF_TREE_CAPTURE:-}" ]; then
   cp "(context).md" "$REVDIFF_TREE_CAPTURE.context" 2>/dev/null || rm -f "$REVDIFF_TREE_CAPTURE.context"
+  case "${shown_files:-}|" in
+    *"|(hints).md|"*) cp "(hints).md" "$REVDIFF_TREE_CAPTURE.hints" ;;
+    *) rm -f "$REVDIFF_TREE_CAPTURE.hints" ;;
+  esac
   git status --porcelain > "$REVDIFF_TREE_CAPTURE.status"
   pwd > "$REVDIFF_TREE_CAPTURE.pwd"
 fi
@@ -331,7 +341,7 @@ source "$here/../scripts/lib/callout.sh"
 source "$here/../scripts/lib/hints.sh"
 # shellcheck source=../scripts/lib/verdict.sh
 source "$here/../scripts/lib/verdict.sh"
-{ printf '# Batch\n'; anchor_items_box revdiff; printf '| # | slug |\n|---|---|\n| 1 | one |\n'; } > "$work/batch-table.md"
+{ printf '# Batch\n'; anchor_items_box; printf '| # | slug |\n|---|---|\n| 1 | one |\n'; } > "$work/batch-table.md"
 REVDIFF_STUB_OUTPUT=$'## a.txt:2 (+)\n#1 seeded\n\n## a.txt:1 (+)\nabort'
 o=$(run --previous --annotations "$work/one-note.md")
 [ "$(verdict_of "$o")" = changes-requested ] || fail "in a review of items, a lone abort on an item's file is a note: $o"
@@ -351,41 +361,69 @@ rm -f "$repo/(context).md"
 unset REVDIFF_STUB_CHOOSE; REVDIFF_STUB_OUTPUT=""
 ok "revdiff: a lone lgtm or stop anywhere chooses, an approving word among other notes sends them back with approveIntent, neither on a preloaded note, and in a review of items only on the shared table"
 
-# A note on the Review box's instructions is the reviewer dismissing them, the
-# way they would any other text in the diff: not feedback on the change, and no
-# verdict. The review says to hide the hints, and the choice still decides.
+# A note on (hints).md is the reviewer dismissing the keys, the way they would
+# any other text in the diff: not feedback on the change, and no verdict. The
+# script saves the one key itself, in the global config (CONFIG-21), and the
+# choice still decides.
+global="$work/global.gitconfig"
+: > "$global"
 export REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=""
-export REVDIFF_STUB_CHOOSE="hide accept"; o=$(run --previous); j=$(json_of "$o")
-[ "$(verdict_of "$o")" = approved ] || fail "a note on the box's instructions is not feedback: $o"
-[ "$(sed -n 's/^REVIEW_HIDE_HINTS=//p' <<<"$o")" = diff ] || fail "a note on the box's instructions asks to hide the hints: $o"
+o=$(GIT_CONFIG_GLOBAL="$global" REVDIFF_STUB_CHOOSE="hide accept" REVDIFF_ARGS_FILE="$work/hide.args" run --previous); j=$(json_of "$o")
+grep -qxF -- '--only=(hints).md' "$work/hide.args" || fail "the review lists (hints).md: $(cat "$work/hide.args")"
+[ "$(verdict_of "$o")" = approved ] || fail "a note on (hints).md is not feedback: $o"
+[ "$(sed -n 's/^REVIEW_HINTS_HIDDEN=//p' <<<"$o")" = true ] || fail "a note on (hints).md hides the hints: $o"
+[ "$(GIT_CONFIG_GLOBAL="$global" git config --get anchor.hints)" = false ] || fail "the dismissal is saved globally: $(cat "$global")"
+[ -z "$(git -C "$repo" config --local --get anchor.hints)" ] || fail "the dismissal leaves the repo's config alone"
 [ "$(jq '[.comments[] | select(.target == "hints")] | length' <<<"$j")" = 0 ] || fail "the dismissal is not among the comments: $j"
-REVDIFF_STUB_CHOOSE="hide"; o=$(run --previous 2>/dev/null)
+o=$(GIT_CONFIG_GLOBAL="$global" REVDIFF_TREE_CAPTURE="$work/hidden" REVDIFF_ARGS_FILE="$work/hidden.args" REVDIFF_STUB_CHOOSE=accept run --previous)
+! grep -qF '(hints).md' "$work/hidden.args" || fail "once dismissed, no review lists (hints).md: $(cat "$work/hidden.args")"
+[ ! -e "$work/hidden.hints" ] || fail "once dismissed, (hints).md isn't written"
+: > "$global"
+o=$(GIT_CONFIG_GLOBAL="$global" REVDIFF_STUB_CHOOSE="hide" run --previous 2>/dev/null)
 [ "$(jq -r .raw.exitCode <<<"$(json_of "$o")")" = undecided ] || fail "a dismissal alone chooses nothing: $o"
-REVDIFF_STUB_CHOOSE="accept"; o=$(run --previous)
-! grep -q '^REVIEW_HIDE_HINTS=' <<<"$o" || fail "a review with no note on the instructions hides nothing: $o"
+: > "$global"
+o=$(GIT_CONFIG_GLOBAL="$global" REVDIFF_STUB_CHOOSE="accept" run --previous)
+! grep -q '^REVIEW_HINTS_HIDDEN=' <<<"$o" || fail "a review with no note on (hints).md hides nothing: $o"
+[ -z "$(GIT_CONFIG_GLOBAL="$global" git config --get anchor.hints)" ] || fail "nothing is saved without a dismissal"
+git -C "$repo" config anchor.hints true
+o=$(GIT_CONFIG_GLOBAL="$global" REVDIFF_STUB_CHOOSE="hide accept" run --previous)
+shadow=$(sed -n 's/^REVIEW_HINTS_SHADOWED=//p' <<<"$o")
+[ -n "$shadow" ] && [ "$(cd "$(dirname "$shadow")" && pwd -P)" = "$(cd "$repo/.git" && pwd -P)" ] \
+  || fail "a repo key that still shows the hints is named: $o"
+git -C "$repo" config --unset anchor.hints
+: > "$global"
+o=$(REVDIFF_STUB_CHOOSE="hide accept" run --previous 2>/dev/null)
+[ "$(sed -n 's/^REVIEW_HINTS_HIDDEN=//p' <<<"$o")" = failed ] || fail "a global config that can't be written is reported: $o"
+[ "$(verdict_of "$o")" = approved ] || fail "a failed save doesn't touch the verdict: $o"
 unset REVDIFF_STUB_CHOOSE; REVDIFF_STUB_OUTPUT=""
-ok "revdiff: a note on the Review box's instructions hides the hints, and is neither feedback nor a verdict"
+ok "revdiff: a note on (hints).md saves anchor.hints=false globally, names a repo key that outranks it, and is neither feedback nor a verdict"
 
-# --own-context keeps the caller's (context).md, and a dismissal names its box's
-# slug (CONFIG-21); a review of items names `items`.
-anchor_review_box review-read revdiff "done, nothing to add" "done, stop" > "$repo/(context).md"
+# --own-context keeps the caller's (context).md and still lists (hints).md
+# beside it, so a review round and a batch dismiss the same one key.
+(cd "$repo" && anchor_review_box --about "Ask a question in a note." "done, nothing to add" "done, stop") > "$repo/(context).md"
+grep -q 'Ask a question' "$repo/(context).md" || fail "the box carries its prose while the hints are on: $(cat "$repo/(context).md")"
+! grep -q '← prev\|note this line\|dismiss' "$repo/(context).md" || fail "the box names no keys: $(cat "$repo/(context).md")"
 export REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=""
-o=$(REVDIFF_TREE_CAPTURE="$work/own" REVDIFF_STUB_CHOOSE="hide accept" run --previous --own-context review-read)
+: > "$global"
+o=$(GIT_CONFIG_GLOBAL="$global" REVDIFF_TREE_CAPTURE="$work/own" REVDIFF_STUB_CHOOSE="hide accept" run --previous --own-context review-read)
 grep -q 'done, nothing to add' "$work/own.context" || fail "--own-context keeps the caller's context file: $(cat "$work/own.context")"
+[ -s "$work/own.hints" ] || fail "--own-context still lists (hints).md"
 [ "$(verdict_of "$o")" = approved ] || fail "the caller's ZZ row chooses: $o"
-[ "$(sed -n 's/^REVIEW_HIDE_HINTS=//p' <<<"$o")" = review-read ] || fail "a dismissal names the caller's slug: $o"
-anchor_items_box revdiff > "$repo/(context).md"
-o=$(REVDIFF_STUB_CHOOSE="hide" REVDIFF_STUB_OUTPUT=$'## a.txt:2 (+)\nseeded' run --previous --annotations "$work/one-note.md" 2>/dev/null)
-[ "$(sed -n 's/^REVIEW_HIDE_HINTS=//p' <<<"$o")" = items ] || fail "a dismissal in a review of items names items: $o"
+[ "$(sed -n 's/^REVIEW_HINTS_HIDDEN=//p' <<<"$o")" = true ] || fail "a dismissal in the caller's review hides the hints: $o"
+(cd "$repo" && GIT_CONFIG_GLOBAL="$global" anchor_review_box --about "Ask a question in a note." "done, nothing to add" "done, stop") > "$work/read-off.md"
+! grep -q 'Ask a question' "$work/read-off.md" || fail "anchor.hints=false drops the box's prose: $(cat "$work/read-off.md")"
+# shellcheck disable=SC2016
+grep -q '^│ `ZZ`' "$work/read-off.md" || fail "anchor.hints=false keeps the choices: $(cat "$work/read-off.md")"
+anchor_items_box > "$repo/(context).md"
+: > "$global"
+o=$(GIT_CONFIG_GLOBAL="$global" REVDIFF_STUB_CHOOSE="hide" REVDIFF_STUB_OUTPUT=$'## a.txt:2 (+)\nseeded' run --previous --annotations "$work/one-note.md" 2>/dev/null)
+[ "$(sed -n 's/^REVIEW_HINTS_HIDDEN=//p' <<<"$o")" = true ] || fail "a dismissal in a review of items hides the hints: $o"
+(GIT_CONFIG_GLOBAL="$global" anchor_items_box) > "$work/items-off.md"
+# shellcheck disable=SC2016
+grep -qF -- '- skip it: say `skip`' "$work/items-off.md" || fail "how to answer an item isn't a hint: $(cat "$work/items-off.md")"
 rm -f "$repo/(context).md"
-git -C "$repo" config anchor.review-read.hints false
-(cd "$repo" && anchor_review_box review-read revdiff "done, nothing to add" "done, stop") > "$work/read-off.md"
-! grep -q '← prev' "$work/read-off.md" || fail "anchor.review-read.hints=false hides the read pass's hints: $(cat "$work/read-off.md")"
-(cd "$repo" && anchor_review_box diff revdiff "done, approve" "done, reject") > "$work/diff-on.md"
-grep -q '← prev' "$work/diff-on.md" || fail "each box keeps its own hints key: $(cat "$work/diff-on.md")"
-git -C "$repo" config --unset anchor.review-read.hints
 unset REVDIFF_STUB_CHOOSE; REVDIFF_STUB_OUTPUT=""
-ok "revdiff: --own-context keeps the caller's context file, and each Review box dismisses under its own slug"
+ok "revdiff: --own-context keeps the caller's context file and lists (hints).md beside it, and one key hides them all"
 
 # removed-side marker (-)
 md=$'## a.txt:2 (-)\nthis deletion looks wrong'
@@ -408,16 +446,18 @@ head -1 "$cap.context" | grep -q '^# '                 || fail "(context).md sho
   || fail "a blank line sets off each box: $(cat "$cap.context")"
 [ "$(grep -n '^╰' "$cap.context" | tail -1 | cut -d: -f1)" -lt "$(grep -n '^commit ' "$cap.context" | cut -d: -f1)" ] \
   || fail "the commit follows every instruction: $(cat "$cap.context")"
+! grep -q '← prev\|note this line\|dismiss' "$cap.context" || fail "(context).md names no keys: $(cat "$cap.context")"
+[ "$(head -1 "$cap.hints")" = '# Hints' ] || fail "(hints).md opens with its title: $(cat "$cap.hints")"
 # shellcheck disable=SC2016
-grep -qE -- '^│ `\[` ← prev +next → `>` │$' "$cap.context" \
-  || fail "(context).md should name prev and next on one row: $(cat "$cap.context")"
+grep -qE -- '^│ `\[` ← prev +next → `>` │$' "$cap.hints" \
+  || fail "(hints).md should name prev and next on one row: $(cat "$cap.hints")"
 # shellcheck disable=SC2016
-grep -qE -- '^│ `a`   note this line +│$' "$cap.context" || fail "(context).md should name the line-note key: $(cat "$cap.context")"
+grep -qE -- '^│ `a`   note this line +│$' "$cap.hints" || fail "(hints).md should name the line-note key: $(cat "$cap.hints")"
 # shellcheck disable=SC2016
-grep -qE -- '^│ `A`   note this file +│$' "$cap.context" || fail "(context).md should name the file-note key: $(cat "$cap.context")"
+grep -qE -- '^│ `A`   note this file +│$' "$cap.hints" || fail "(hints).md should name the file-note key: $(cat "$cap.hints")"
 # shellcheck disable=SC2016
-[ "$(sed -n '/^╭─ Review /,/^╰/p' "$cap.context" | grep '^│' | tail -1 | sed 's/ *│$//')" = '│ *Add a note on this line to dismiss these hints.*' ] \
-  || fail "(context).md should say how to hide the keys: $(cat "$cap.context")"
+[ "$(tail -1 "$cap.hints")" = '*Leave a note anywhere in this file to stop showing it in every review (`anchor.hints`).*' ] \
+  || fail "(hints).md should say how to stop showing it: $(cat "$cap.hints")"
 # shellcheck disable=SC2016
 grep -qxF -- '`repo` on `main`' "$cap.context"         || fail "(context).md should say where the change sits: $(cat "$cap.context")"
 # shellcheck disable=SC2016
@@ -432,7 +472,9 @@ grep -qxF -- 'in `HEAD~1...HEAD`' "$cap.context" \
 [ ! -s "$cap.status" ]                                 || fail "git should see nothing while the review is open: $(cat "$cap.status")"
 grep -qxF -- '--only=(context).md' "$work/ctx.args"    || fail "--only should name the context file: $(cat "$work/ctx.args")"
 grep -qxF -- '--only=a.txt' "$work/ctx.args"           || fail "--only should still name the changed file: $(cat "$work/ctx.args")"
+grep -qxF -- '--only=(hints).md' "$work/ctx.args"      || fail "--only should name the hints file: $(cat "$work/ctx.args")"
 [ ! -e "$repo/(context).md" ]                          || fail "(context).md should be removed when the review closes"
+[ ! -e "$repo/(hints).md" ]                            || fail "(hints).md should be removed when the review closes"
 grep -qxF '/(context).md' "$(git -C "$repo" rev-parse --path-format=absolute --git-path info/exclude)" \
   || fail "info/exclude should carry the context file"
 ok "revdiff: the header is a (context).md at the root that git never sees, gone when the review closes"
@@ -597,7 +639,7 @@ grep -qx '# CR description' "$cap.context" || fail "--files header title: $(cat 
 # shellcheck disable=SC2016
 grep -qxF '`repo` on `feature`' "$cap.context" || fail "--files names the repo it was asked from: $(cat "$cap.context")"
 # shellcheck disable=SC2016
-grep -qF 'next → `>`' "$cap.context" || fail "--files shows the keys: $(cat "$cap.context")"
+grep -qF 'next → `>`' "$cap.hints" || fail "--files shows the keys: $(cat "$cap.hints" 2>/dev/null)"
 [ -z "$(git -C "$repo" status --porcelain)" ] || fail "--files touched the user's repo: $(git -C "$repo" status --porcelain)"
 REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## repo@main.description.md:1 (+)\nsay why'
 o=$(run --skill prepare-review --mode diff --files "$work/current.md" "$work/draft.md"); j=$(json_of "$o")
@@ -610,22 +652,22 @@ ok "revdiff: a --files review gets the context file and the keys, in a scratch r
 
 # revdiff's `e` opens the editor an `edit` review would (anchor.edit.tool, then
 # git's chain), carried into the pane as EDITOR and VISUAL, and a drafted file's
-# Review box names that key by the editor's own name. A changeset's box leaves
-# it out: its files are edited in the tree after the review, not during it.
+# (hints).md names that key by the editor's own name. A changeset's leaves it
+# out: its files are edited in the tree after the review, not during it.
 export REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT="" REVDIFF_EDITOR_CAPTURE="$work/editor.env"
 o=$( cd "$repo" && GIT_EDITOR='/opt/tools/hx' bash "$dispatch" --skill issue --files "$work/none.md" "$work/draft.md" )
 [ "$(verdict_of "$o")" = approved ] || fail "a first draft reviews in revdiff and approves: $o"
 grep -qxF 'EDITOR=/opt/tools/hx' "$work/editor.env" || fail "revdiff's e should open the resolved editor: $(cat "$work/editor.env")"
 grep -qxF 'VISUAL=/opt/tools/hx' "$work/editor.env" || fail "and VISUAL agrees with it: $(cat "$work/editor.env")"
 # shellcheck disable=SC2016
-grep -qE -- '^│ `e`   edit this file in hx +│$' "$cap.context" || fail "a draft's box names the editor key: $(cat "$cap.context")"
+grep -qE -- '^│ `e`   edit this file in hx +│$' "$cap.hints" || fail "a draft's hints name the editor key: $(cat "$cap.hints")"
 ( cd "$repo" && GIT_EDITOR='code --wait' bash "$dispatch" --skill issue --files "$work/none.md" "$work/draft.md" ) >/dev/null
 # shellcheck disable=SC2016
-grep -qE -- '^│ `e`   edit this file in code +│$' "$cap.context" || fail "the editor is named without its flags: $(cat "$cap.context")"
+grep -qE -- '^│ `e`   edit this file in code +│$' "$cap.hints" || fail "the editor is named without its flags: $(cat "$cap.hints")"
 ( cd "$repo" && GIT_EDITOR='/opt/tools/hx' bash "$dispatch" --previous ) >/dev/null
-! grep -q 'edit this file' "$cap.context" || fail "a changeset's box has no editor key: $(cat "$cap.context")"
+! grep -q 'edit this file' "$cap.hints" || fail "a changeset's hints have no editor key: $(cat "$cap.hints")"
 unset REVDIFF_EDITOR_CAPTURE
-ok "revdiff: e opens the resolved editor, and a drafted file's box names it"
+ok "revdiff: e opens the resolved editor, and a drafted file's hints name it"
 
 # --name gives the file the reviewed object's reference, and a note on it comes
 # back under that name.
@@ -840,35 +882,32 @@ grep -qF -- '`q`   done' "$work/cta.context" || fail "the box should name q as d
 ! grep -q 'commit this change\|nothing else happens' "$work/cta.context" || fail "the box says what to do, not what happens next: $(cat "$work/cta.context")"
 ! grep -q 'q with' "$work/cta.context" || fail "the box no longer carries the quit lines: $(cat "$work/cta.context")"
 ! grep -q 'anchor:commit\|Claude' "$work/cta.context" || fail "(context).md names neither the skill nor the model: $(cat "$work/cta.context")"
-# shellcheck disable=SC2016
-[ "$(grep -n '← prev' "$work/cta.context" | cut -d: -f1)" -lt "$(grep -n '│ `ZZ`' "$work/cta.context" | cut -d: -f1)" ] \
-  || fail "the keys come before the choices, in one box: $(cat "$work/cta.context")"
+! grep -q '← prev' "$work/cta.context" || fail "the keys are (hints).md's, not the box's: $(cat "$work/cta.context")"
 [ "$(grep -c '^╭' "$work/cta.context")" = 1 ] || fail "the instructions sit in one box: $(cat "$work/cta.context")"
 # shellcheck disable=SC2016
 [ "$(grep -n '^`repo`' "$work/cta.context" | cut -d: -f1)" -lt "$(grep -n '^╭─ Review ' "$work/cta.context" | cut -d: -f1)" ] \
   || fail "the repo comes before the instructions: $(cat "$work/cta.context")"
 # shellcheck disable=SC2016
 grep -qx '@ `[0-9a-f]*`' "$work/cta.context" || fail "a base no remote holds is named, not linked: $(cat "$work/cta.context")"
-ok "revdiff: (context).md boxes the keys, then says what each verdict does"
+ok "revdiff: (context).md boxes what each way of finishing does"
 
 git -C "$repo" config anchor.hints false
-o=$(REVDIFF_TREE_CAPTURE="$work/nohints" run --local --skill commit --message-file "$pmsg")
-! grep -q '← prev\|note this line\|dismiss' "$work/nohints.context" || fail "anchor.hints=false hides the keys and how to choose: $(cat "$work/nohints.context")"
+o=$(REVDIFF_TREE_CAPTURE="$work/nohints" REVDIFF_ARGS_FILE="$work/nohints.args" run --local --skill commit --message-file "$pmsg")
+[ ! -e "$work/nohints.hints" ] || fail "anchor.hints=false lists no (hints).md: $(cat "$work/nohints.hints")"
+! grep -qF '(hints).md' "$work/nohints.args" || fail "anchor.hints=false names no hints file: $(cat "$work/nohints.args")"
 [ "$(sed -n '/^╭─ Review /,/^╰/p' "$work/nohints.context" | sed -n 's/^│ \(.*\)│$/\1/p' | grep -cv '^`')" = 0 ] \
-  || fail "anchor.hints=false leaves the Review box holding only the done rows: $(cat "$work/nohints.context")"
+  || fail "the Review box holds only the done rows: $(cat "$work/nohints.context")"
 # shellcheck disable=SC2016
 grep -q '^│ `ZZ`' "$work/nohints.context" || fail "anchor.hints=false keeps the choices: $(cat "$work/nohints.context")"
 git -C "$repo" config anchor.diff.hints true
 o=$(REVDIFF_TREE_CAPTURE="$work/diffhints" run --local --skill commit --message-file "$pmsg")
-grep -q '← prev' "$work/diffhints.context" || fail "anchor.diff.hints=true outranks anchor.hints=false: $(cat "$work/diffhints.context")"
-git -C "$repo" config --unset anchor.hints
-git -C "$repo" config anchor.diff.hints false
-o=$(REVDIFF_TREE_CAPTURE="$work/nodiffhints" run --local --skill commit --message-file "$pmsg")
-! grep -q '← prev' "$work/nodiffhints.context" || fail "anchor.diff.hints=false hides the keys: $(cat "$work/nodiffhints.context")"
+[ ! -e "$work/diffhints.hints" ] || fail "the superseded anchor.diff.hints no longer outranks anchor.hints: $(cat "$work/diffhints.hints")"
 git -C "$repo" config --unset anchor.diff.hints
-o=$(REVDIFF_STUB_NO_KEYS=1 REVDIFF_TREE_CAPTURE="$work/nokeys" run --local --message-file "$pmsg")
-! grep -q '← prev\|note this line' "$work/nokeys.context" || fail "a revdiff mapping none of the actions gets no key line: $(cat "$work/nokeys.context")"
-ok "revdiff: anchor.hints=false hides the key line, anchor.diff.hints outranks it, and an unmapped action is left out"
+git -C "$repo" config --unset anchor.hints
+o=$(REVDIFF_STUB_NO_KEYS=1 REVDIFF_TREE_CAPTURE="$work/nokeys" REVDIFF_ARGS_FILE="$work/nokeys.args" run --local --message-file "$pmsg")
+[ ! -e "$work/nokeys.hints" ] || fail "a revdiff mapping none of the actions gets no hints file: $(cat "$work/nokeys.hints")"
+! grep -qF '(hints).md' "$work/nokeys.args" || fail "and names none: $(cat "$work/nokeys.args")"
+ok "revdiff: anchor.hints=false lists no (hints).md, one key decides, and a revdiff with no keys gets none"
 
 # a note on (context).md is the reviewer writing on the message: it must never
 # read as approved (CONFIRM-08)

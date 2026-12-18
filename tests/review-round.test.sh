@@ -379,10 +379,11 @@ grep -q '| 2 | spell-out | suggestion | in the diff |' "$root/(context).md" || f
 # shellcheck disable=SC2016
 grep -q 'only once you approve the exact text' "$root/(context).md" \
   || fail "a round on someone else's CR posts nothing unapproved: $(cat "$root/(context).md")"
-grep -q '← prev' "$root/(context).md" || fail "the round names the keys: $(cat "$root/(context).md")"
+! grep -q '← prev' "$root/(context).md" || fail "the keys are (hints).md's, not the round's table: $(cat "$root/(context).md")"
 GIT_CONFIG_GLOBAL="$work/hints-off" git config --global anchor.hints false
 GIT_CONFIG_GLOBAL="$work/hints-off" round_cmd seed --dir "$dir" --pass items --items "$wt_items" --title "Review of #9: Theirs" >/dev/null
-! grep -q '← prev\|hide hints' "$root/(context).md" || fail "anchor.hints=false drops the round's keys: $(cat "$root/(context).md")"
+# shellcheck disable=SC2016
+grep -qF -- '- skip it: say `skip`' "$root/(context).md" || fail "how to answer an item stays with the hints off: $(cat "$root/(context).md")"
 grep -q '^╭─ Review ' "$root/(context).md" || fail "the round keeps the Review box: $(cat "$root/(context).md")"
 ok "seed: on someone else's CR the items pass shows only the suggested fixes, each with a 💡 note saying why"
 

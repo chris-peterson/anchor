@@ -33,7 +33,7 @@ The four verbosity dials are listed in lifecycle order, and they descend:
 | [`anchor.edit.tool`](#key-edit-tool) | `core.editor`, then git's chain | Which editor an `edit` review opens. |
 | [`anchor.diff.tool`](#key-diff-tool) | ignored | Every `diff` review opens in revdiff, whatever this or git's `diff.tool` names. |
 | [`anchor.draft.mode`](#key-draft-mode) | `diff` | A first draft opens in revdiff with every line added, like every other review. |
-| [`anchor.hints`](#key-hints) | `true` | A review names the keys that step through it and leave notes. |
+| [`anchor.hints`](#key-hints) | `true` | A review lists `(hints).md`, the keys that step through it and leave notes. |
 | [`anchor.reviewBudgetMins`](#key-reviewbudgetmins) | `10` | Descriptions are written for ten minutes of focused review — enough for the change and the topics around it. |
 | [`anchor.issue.verbosity`](#key-issueverbosity) | `75` | Issue bodies run long: the people who pick the work up need the context in the issue. |
 | [`anchor.commit.verbosity`](#key-commitverbosity) | `50` | Commit bodies run to the why plus the context the diff doesn't show. |
@@ -81,8 +81,9 @@ setting applies to, the **setting** says what is being set, and dropping the
 qualifier gives you the base that applies wherever nothing more specific does.
 
 ```bash
-git config anchor.hints false            # the base: every review
-git config anchor.edit.hints true        # editor reviews only
+git config anchor.hints false            # no qualifier: every review
+git config anchor.cr.rules "…"           # change requests
+git config anchor.github.rules "…"       # GitHub, over the line above there
 git config anchor.issue.verbosity 75     # issues
 ```
 
@@ -195,24 +196,26 @@ round runs on, so they open in revdiff whatever this says. A value other than
 git config --global anchor.hints false
 ```
 
-A review names the keys that work it, in a box in its context:
-in revdiff, the keys that step through the changes and leave a note, read
-from revdiff's own bindings so a key you remapped is named as remapped; in
-Helix or Vim, the chords that approve, reject, and switch to revdiff
-([Ending a review](#ending-a-review)). Once you know them, `false` drops those rows, or tell the agent "hide
-hints" and it sets this for you. In revdiff, the keys share one Review box with
-the `q`, `ZZ`, and `ZQ` rows that finish the review, and dismissing the hints
-leaves only those rows. A note on the box's last line dismisses them.
+A review lists the keys that work it in a file of its own, `(hints).md`, right
+after `(context).md` in revdiff's file list: the keys that step through the
+changes and leave a note, read from revdiff's own bindings so a key you
+remapped is named as remapped, and in a drafted document's review the key that
+opens it in your editor. `(context).md` keeps the `q`, `ZZ`, and `ZQ` rows that
+finish the review, whatever this is set to. In Helix or Vim, an editor review
+names the chords that approve, reject, and switch to revdiff
+([Ending a review](#ending-a-review)).
 
-Each kind of review says different things, so each keeps its hints under its
-own key, and the qualified key wins over `anchor.hints`:
+Once you know the keys, leave a note anywhere in `(hints).md`: the review saves
+`anchor.hints false` in your global git config, and no review lists the file
+again, in any repo. The note isn't feedback on the change and doesn't choose a
+verdict. If this repo's own config sets `anchor.hints true`, that still wins,
+and the review names the file that sets it.
 
-| Key | Hides the hints in |
-| --- | --- |
-| `anchor.edit.hints` | an editor review |
-| `anchor.diff.hints` | a revdiff review of a commit, CR description, issue, or release notes |
-| `anchor.review-read.hints` | the first pass of `/anchor:review`, where you read the change |
-| `anchor.items.hints` | a batch edit, and the items pass of `/anchor:review` |
+One key covers every kind of review: a commit, a CR description, an issue,
+release notes, a batch, both passes of `/anchor:review`, and an editor review.
+The per-review keys from 2.1 (`anchor.diff.hints`, `anchor.edit.hints`,
+`anchor.review-read.hints`, `anchor.items.hints`) no longer do anything;
+`/anchor:commit` and `/anchor:prepare-review` name one that is still set.
 
 ### `anchor.reviewBudgetMins` :id=key-reviewbudgetmins
 
@@ -686,7 +689,7 @@ Review box, and replies as a changeset.
 revdiff and it opens in your editor, the one an `edit` review would open
 (`anchor.edit.tool`, else `core.editor` and git's chain). Save and quit, and
 revdiff shows the file as you left it. In a drafted document's review your edit
-becomes the draft, and the Review box names the key and the editor:
+becomes the draft, and `(hints).md` names the key and the editor:
 
 ```text
 │ `a`   note this line                              │
@@ -732,7 +735,7 @@ The gateway drops idle connections, so the first call after …
 # │ `ZD` ask for changes in revdiff (saves, then exit code 3)                │
 # │ Quit without saving (`:q!`), and you're asked what to do.                │
 # │                                                                          │
-# │ *Tell the agent "hide hints" to stop showing this box.*                  │
+# │ *To stop showing these keys: `git config --global anchor.hints false`*   │
 # ╰──────────────────────────────────────────────────────────────────────────╯
 ```
 

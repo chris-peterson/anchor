@@ -39,6 +39,10 @@ anchor.prrules anchor.github.rules
 anchor.commitrules anchor.commit.rules
 anchor.issuerules anchor.issue.rules
 anchor.crtemplaterepo anchor.cr.templateRepo
+anchor.edit.hints anchor.hints
+anchor.diff.hints anchor.hints
+anchor.review-read.hints anchor.hints
+anchor.items.hints anchor.hints
 MAP
 }
 

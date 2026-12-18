@@ -63,6 +63,14 @@ diff_tool_unusable() {
 # and read back as an item table rather than as feedback on the header.
 REVDIFF_CONTEXT_FILE="(context).md"
 
+# The keys that work the review, beside the context file rather than in it, so
+# the context opens on what the change is and a reviewer who knows the keys
+# never reads them. It sorts straight after the context file, and `[` and `]`
+# pass over it, since a file outside the diff holds no change to stop at. A note
+# anywhere in it is the reviewer dismissing it (CONFIG-21), and once the hints
+# are off it is never written.
+REVDIFF_HINTS_FILE="(hints).md"
+
 # Set by diff_tool_before: the keys file the review runs with, and for a --files
 # review, the scratch repo and the directory the review was asked from.
 revdiff_keys=""
@@ -71,6 +79,8 @@ revdiff_scratch=""
 # the review request the scratch repo rewrote, put back when it closes.
 revdiff_draft="" revdiff_draft_copy="" revdiff_request=()
 revdiff_home=""
+# The hints file this review wrote, removed when it closes.
+revdiff_hints_path=""
 
 # shellcheck source=../../lib/forge-url.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/forge-url.sh"
@@ -134,7 +144,37 @@ diff_tool_before() {
   repo_url=$(anchor_repo_web_url)
   [[ "$review_subject" != files ]] || revdiff_files_scratch
   revdiff_header "$repo" "$repo_url"
+  revdiff_hints
   revdiff_review_keys
+}
+
+# Keep a file this review writes at the root out of `git status` and `git add -A`.
+revdiff_exclude() {
+  local exclude
+  exclude=$(git rev-parse --path-format=absolute --git-path info/exclude)
+  mkdir -p "$(dirname "$exclude")"
+  grep -qxF -- "/$1" "$exclude" 2>/dev/null || printf '/%s\n' "$1" >> "$exclude"
+}
+
+# Write (hints).md beside the context file, whoever wrote that, while the hints
+# are on. A drafted file is one the reviewer may rather type into than note, so
+# its keys name the one that hands it to their editor; an edit there is carried
+# back as editedFields (DIFF-45). A changeset's files are the change itself,
+# edited in the working tree after the review rather than during it. A tracked
+# file of that name is the repo's own and is left alone.
+# shellcheck disable=SC2154
+revdiff_hints() {
+  local top editor=()
+  anchor_hints_on || return 0
+  revdiff_context_slot >/dev/null || return 0
+  top=$(git rev-parse --show-toplevel)
+  ! git ls-files --error-unmatch -- "$top/$REVDIFF_HINTS_FILE" >/dev/null 2>&1 || return 0
+  [[ -z "$revdiff_draft_copy" || -z "${review_editor:-}" ]] \
+    || editor=("$(revdiff_editor_name "$review_editor")")
+  revdiff_exclude "$REVDIFF_HINTS_FILE"
+  revdiff_hints_path="$top/$REVDIFF_HINTS_FILE"
+  anchor_hints_file "$review_tool" ${editor[@]+"${editor[@]}"} > "$revdiff_hints_path"
+  [[ -s "$revdiff_hints_path" ]] || { rm -f "$revdiff_hints_path"; revdiff_hints_path=""; }
 }
 
 # The bindings this revdiff has (the user's own included), with every key for
@@ -238,10 +278,9 @@ diff_tool_edited() {
 # The header as markdown, written for what revdiff colors in a .md file: the
 # title as a heading, then where the change sits (the repo and the base as
 # links) and its size, since how big a review is decides how to read it. Then
-# the instructions, in one box set off by blank lines (lib/verdict.sh): the keys
-# that work the review, and what each way of ending it leads to. The details of
-# the change come
-# last, below every instruction: the commit, details anchor doesn't place (a
+# the ways of ending the review, in one box set off by blank lines
+# (lib/verdict.sh); the keys that work it are (hints).md's. The details of the
+# change come last, below every instruction: the commit, details anchor doesn't place (a
 # caller's own --detail) as `label: value`, the body, then the agent's notes on
 # unchanged files, or the replies a reply review has no line in the diff for.
 # A reply's table is the exception: it sits under the size, ahead of the box, so
@@ -249,12 +288,9 @@ diff_tool_edited() {
 # stays plain text.
 # shellcheck disable=SC2016,SC2154
 revdiff_header() {
-  local repo="$1" repo_url="$2" path exclude body where line label value sha url from
+  local repo="$1" repo_url="$2" path body where line label value sha url from
   path=$(revdiff_context_path) || return 0
-  exclude=$(git rev-parse --path-format=absolute --git-path info/exclude)
-  mkdir -p "$(dirname "$exclude")"
-  grep -qxF -- "/$REVDIFF_CONTEXT_FILE" "$exclude" 2>/dev/null \
-    || printf '/%s\n' "$REVDIFF_CONTEXT_FILE" >> "$exclude"
+  revdiff_exclude "$REVDIFF_CONTEXT_FILE"
   body=$(jq -r '.[] | select(.label == "body") | .value' <<<"$review_details_json")
   {
     # A commit review's headline is what the reviewer is approving: the commit,
@@ -299,14 +335,7 @@ revdiff_header() {
     revdiff_reply_lines=$(jq -c --argjson a "$from" --argjson b "$(awk 'END { print NR }' "$path")" '. + [[$a, $b]]' <<<"$revdiff_reply_lines")
   fi
   {
-    # A drafted file is one the reviewer may rather type into than note, so its
-    # box names the key that hands it to their editor; an edit there is carried
-    # back as editedFields (DIFF-45). A changeset's files are the change itself,
-    # edited in the working tree after the review rather than during it.
-    local box_editor=()
-    [[ -z "$revdiff_draft_copy" || -z "${review_editor:-}" ]] \
-      || box_editor=(--editor "$(revdiff_editor_name "$review_editor")")
-    anchor_review_box ${box_editor[@]+"${box_editor[@]}"} diff "$review_tool" "done, approve" "done, reject"
+    anchor_review_box "done, approve" "done, reject"
     printf '\n'
     value=$(revdiff_detail commit)
     if [[ -n "$value" ]]; then
@@ -343,6 +372,7 @@ revdiff_editor_name() {
 diff_tool_cleanup() {
   local path
   [[ -z "$revdiff_keys" ]] || rm -f "$revdiff_keys"
+  [[ -z "$revdiff_hints_path" ]] || rm -f "$revdiff_hints_path"
   if [[ -n "$revdiff_scratch" ]]; then
     cd "$revdiff_home" || return 1
     rm -rf "$revdiff_scratch"
@@ -419,6 +449,9 @@ diff_tool_command() {
     shown=$((shown + 1))
     if [[ -d "$top/$p" ]]; then args+=("--include=${p%/}/"); else args+=("--only=$p"); fi
   done <<< "$paths"
+  # The hints file goes with a tree, never in place of one: a review showing the
+  # context file alone runs without the tree, where nothing would reach it.
+  [[ -z "$revdiff_hints_path" || "$shown" -eq 0 ]] || args+=("--only=$REVDIFF_HINTS_FILE")
 
   cmd="REVDIFF_EXIT_CODE_ON_ANNOTATIONS=true REVDIFF_STOP_AT_ANNOTATIONS=true"
   # A lone unchanged markdown file turns revdiff's tree into an outline of its
@@ -451,7 +484,9 @@ diff_tool_command() {
 # changeset. Either keeps its line and quotes it: the file is gone once the
 # review closes, and a note on the keys or the size isn't about the message.
 # A note on one of the Review box's choice lines, whoever wrote the file, is the
-# reviewer's choice: target `verdict`, with `choice` naming the line.
+# reviewer's choice: target `verdict`, with `choice` naming the line. A note on
+# (hints).md, on a line or on the file, is the reviewer dismissing the hints:
+# target `hints`, which the mode reads and drops (CONFIG-21).
 diff_tool_comments() {
   local out_file="$1"
   [[ -s "$out_file" ]] || { echo '[]'; return; }
@@ -464,7 +499,7 @@ diff_tool_comments() {
   vlines=$(anchor_verdict_lines "$(git rev-parse --show-toplevel)/$REVDIFF_CONTEXT_FILE" \
     | jq -Rn '[inputs | split("\t") | {key:.[1], value:.[0]}] | from_entries')
   jq -Rs --arg ctx "$ctx" --arg ctxtext "$ctx_text" --arg mtarget "$target" --argjson reply "$revdiff_reply_lines" \
-    --arg cfile "$REVDIFF_CONTEXT_FILE" --argjson vlines "$vlines" '
+    --arg cfile "$REVDIFF_CONTEXT_FILE" --arg hfile "$REVDIFF_HINTS_FILE" --argjson vlines "$vlines" '
     def parse_header:
       if test("\\(file-level\\)$") then
         capture("^(?<file>.+) \\(file-level\\)$") + {target:"file", side:"new"}
@@ -498,7 +533,7 @@ diff_tool_comments() {
       )
     | [.[]
         | ($vlines[(.startLine // 0) | tostring] // null) as $choice
-        | if .file == $cfile and .target == "line" and $choice == "hints" then
+        | if .file == $hfile then
             .file = null | .target = "hints"
           elif .file == $cfile and .target == "line" and $choice != null then
             .file = null | .target = "verdict" | .choice = $choice
