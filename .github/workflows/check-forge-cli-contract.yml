@@ -1,0 +1,91 @@
+name: Check forge CLI contract
+
+# The suites run anchor's scripts against stub CLIs, so they pass whatever a new
+# gh or glab does. This job installs the latest release of each, the version a
+# user upgrading today gets, and runs tests/check-forge-cli-contract.sh: the
+# reads anchor makes, against real CRs, and the flags it passes to the writes it
+# can't run.
+# It fails when either CLI's answer changes shape, so the break surfaces here
+# rather than as every session's /anchor:review stopping in its own way
+# (FORGE-17). gh 2.108.0's `gh event listen` hint was that break.
+#
+# Daily, because the CLIs ship on their own schedules; and on a pull request
+# that touches the scripts or the check, so a change to how anchor reads a CLI
+# is held to the latest release before it lands.
+
+on:
+  schedule:
+    - cron: '23 13 * * *'
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - 'tests/check-forge-cli-contract.sh'
+      - '.github/workflows/check-forge-cli-contract.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+
+      # review-cr.sh fetches a CR's head into a scratch checkout; a fetch needs
+      # no identity, but git warns without one.
+      - name: configure git identity
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+
+      # The runner's preinstalled gh trails the release; install the latest.
+      - name: install the latest gh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --repo cli/cli --json tagName --jq .tagName)
+          dir="$RUNNER_TEMP/gh"
+          mkdir -p "$dir"
+          gh release download "$tag" --repo cli/cli --pattern "gh_${tag#v}_linux_amd64.tar.gz" --dir "$dir"
+          tar -xzf "$dir"/gh_*_linux_amd64.tar.gz -C "$dir"
+          dirname "$(find "$dir" -type f -name gh -path '*/bin/*' | head -1)" >> "$GITHUB_PATH"
+
+      - name: install the latest glab
+        run: |
+          set -euo pipefail
+          release=$(curl -fsSL 'https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/releases/permalink/latest')
+          tag=$(jq -r .tag_name <<<"$release")
+          url=$(jq -r --arg n "glab_${tag#v}_linux_amd64.tar.gz" \
+            '.assets.links[] | select(.name == $n) | .direct_asset_url // .url' <<<"$release")
+          [[ -n "$url" ]] || { echo "::error::glab $tag has no linux_amd64 tarball"; exit 1; }
+          dir="$RUNNER_TEMP/glab"
+          mkdir -p "$dir"
+          curl -fsSL "$url" | tar -xz -C "$dir"
+          dirname "$(find "$dir" -type f -name glab | head -1)" >> "$GITHUB_PATH"
+
+      - name: versions under test
+        run: |
+          gh --version | head -1
+          glab --version | head -1
+          {
+            echo "### Versions under test"
+            echo "- $(gh --version | head -1)"
+            echo "- $(glab --version | head -1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # GITLAB_CONTRACT_TOKEN is optional: a read_api token on gitlab.com covers
+      # the few reads it refuses anonymously, and without one the check names
+      # them as skipped. `just set-gitlab-token-for-ci-tests` stores one.
+      - name: check forge CLI contract
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITLAB_TOKEN: ${{ secrets.GITLAB_CONTRACT_TOKEN }}
+        run: bash tests/check-forge-cli-contract.sh

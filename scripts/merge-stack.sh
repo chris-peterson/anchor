@@ -101,6 +101,8 @@ set -euo pipefail
 here="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=lib/resolve-context.sh
 source "$here/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$here/lib/forge-cli.sh"
 # shellcheck source=lib/forge-url.sh
 source "$here/lib/forge-url.sh"
 # shellcheck source=lib/target-checkout.sh
@@ -175,8 +177,8 @@ landable() { [[ -z "$1" || "$1" == reviews || "$1" == threads ]]; }
 retarget() {
   local num=$1 to=$2 out
   case "$forge" in
-    github) out=$(gh pr edit "$num" --base "$to" 2>&1) ;;
-    gitlab) out=$(glab mr update "$num" --target-branch "$to" 2>&1) ;;
+    github) out=$(anchor_forge gh pr edit "$num" --base "$to") ;;
+    gitlab) out=$(anchor_forge glab mr update "$num" --target-branch "$to") ;;
   esac || { printf '%s\n' "$out"; return 1; }
 }
 
@@ -518,7 +520,7 @@ land_atomic() {
 
   # `gh stack merge` has no head guard, so each head is checked right before it.
   for ((i = 0; i < n; i++)); do
-    view=$(gh pr view "${nums[i]}" --json headRefOid,state,headRefName 2>&1) || die "could not read #${nums[i]}: $view"
+    view=$(anchor_forge gh pr view "${nums[i]}" --json headRefOid,state,headRefName) || die "could not read #${nums[i]}: $view"
     [[ "$(jq -r '.state' <<<"$view")" == OPEN ]] || die "#${nums[i]} is no longer open"
     [[ "$(jq -r '.headRefOid' <<<"$view")" == "${shas[i]}" ]] \
       || die "#${nums[i]} has a new head since the gates were read; re-run the plan"
@@ -531,10 +533,10 @@ land_atomic() {
     *:1)      flag=--squash ;;
     *) die "--method must be merge, rebase, or squash on GitHub, got: $method" "" 64 ;;
   esac
-  out=$(gh stack merge "$stack_number" --yes "$flag" 2>&1) || die "gh stack merge refused: $(tail -1 <<<"$out")" "" 70
+  out=$(anchor_forge gh stack merge "$stack_number" --yes "$flag") || die "gh stack merge refused: $(tail -1 <<<"$out")" "" 70
 
   for ((i = 0; i < n; i++)); do
-    view=$(gh pr view "${nums[i]}" --json url,title,state,mergedAt,mergeCommit 2>&1) \
+    view=$(anchor_forge gh pr view "${nums[i]}" --json url,title,state,mergedAt,mergeCommit) \
       || die "merged, but could not read #${nums[i]} back: $view" "" 70
     states+=("$(jq -r '.state' <<<"$view")")
     views+=("$view")
@@ -564,7 +566,7 @@ land_atomic() {
   incomplete() { echo "CLEANUP=incomplete"; echo "CLEANUP_DETAIL=$1"; exit 0; }
   for branch in "${branches[@]}"; do
     if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-      err=$(gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/$branch" 2>&1) \
+      err=$(anchor_forge gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/$branch") \
         || incomplete "could not delete $branch on origin: $(head -1 <<<"$err")"
     fi
   done

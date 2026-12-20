@@ -37,6 +37,8 @@ set -euo pipefail
 
 # shellcheck source=lib/resolve-context.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 # shellcheck source=lib/forge-url.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
 # shellcheck source=lib/backup.sh
@@ -94,7 +96,7 @@ case "$forge" in
   *) echo "BACKUP_ERROR=origin is neither GitHub nor GitLab"; exit 1 ;;
 esac
 
-if ! json=$("${read_cmd[@]}" 2>&1); then
+if ! json=$(anchor_forge "${read_cmd[@]}"); then
   echo "BACKUP_ERROR=could not read $kind $id: $json"
   exit 1
 fi

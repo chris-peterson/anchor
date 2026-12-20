@@ -72,6 +72,7 @@ normalize_remote() {
 # is authenticated when a `Logged in to` line arrives before the next host.
 authed_hosts() {
   local out line host=""
+  # forge-stderr: `gh auth status` and `glab auth status` report on stderr, and this reads it line by line
   out=$("$@" 2>&1) || true
   while IFS= read -r line; do
     if [[ "$line" =~ ^([A-Za-z0-9][A-Za-z0-9._-]*)$ ]]; then

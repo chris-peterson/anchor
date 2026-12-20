@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **anchor works with gh 2.108.0.** gh 2.108.0 prints a hint about `gh event listen` after `gh pr view`, and anchor read that hint along with the pull request's details, so `/anchor:review` stopped with `jq: parse error` before it opened. Other skills that read a pull request, such as `/anchor:merge` and `/anchor:ready`, could stop the same way. anchor now reads only gh's and glab's answers and shows their messages only when a call fails, so a notice from either CLI no longer stops a skill.
+
 ## 2.3.1
 
 ### Added

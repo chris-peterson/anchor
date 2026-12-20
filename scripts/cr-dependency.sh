@@ -62,6 +62,8 @@ set -euo pipefail
 
 # shellcheck source=lib/resolve-context.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 # shellcheck source=lib/forge-url.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
 
@@ -138,7 +140,7 @@ one_line()    { tr '\n' ' ' <<<"$1" | sed 's/[[:space:]]*$//'; }
 # The dependent CR, read first: its address and title are what the announcement
 # carries, and an iid that names no MR here fails now rather than as a 404 the
 # ladder would read as an instance without the API.
-if ! view=$(glab api "projects/:fullpath/merge_requests/$cr" 2>&1); then
+if ! view=$(anchor_forge glab api "projects/:fullpath/merge_requests/$cr"); then
   echo "DEPENDENCY_ERROR=could not read merge request !$cr: $(one_line "$view")" >&2
   exit 70
 fi
@@ -158,7 +160,7 @@ blocks_api=""
 has_blocks_api() {
   if [[ -z "$blocks_api" ]]; then
     local listing
-    if listing=$(glab api "projects/:fullpath/merge_requests/$cr/blocks" 2>&1) \
+    if listing=$(anchor_forge glab api "projects/:fullpath/merge_requests/$cr/blocks") \
        || [[ "$(http_status "$listing")" != 404 ]]; then
       blocks_api=yes
     else
@@ -175,7 +177,7 @@ for ref in "${preds[@]}"; do
   # this checkout's project, and another project is addressed by its path.
   project=":fullpath"
   [[ -z "$pred_path" ]] || project="${pred_path//\//%2F}"
-  if ! pred=$(glab api "projects/$project/merge_requests/$pred_iid" 2>&1) \
+  if ! pred=$(anchor_forge glab api "projects/$project/merge_requests/$pred_iid") \
      || ! pred_id=$(jq -r '.id // empty' <<<"$pred" 2>/dev/null) \
      || [[ -z "$pred_id" ]]; then
     echo "DEPENDENCY_ERROR=could not read predecessor $ref: $(one_line "$pred")" >&2
@@ -184,8 +186,8 @@ for ref in "${preds[@]}"; do
     continue
   fi
 
-  if out=$(glab api -X POST "projects/:fullpath/merge_requests/$cr/blocks" \
-             -F "blocking_merge_request_id=$pred_id" 2>&1); then
+  if out=$(anchor_forge glab api -X POST "projects/:fullpath/merge_requests/$cr/blocks" \
+             -F "blocking_merge_request_id=$pred_id"); then
     result=linked
   else
     case "$(http_status "$out")" in
