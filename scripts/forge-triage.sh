@@ -50,6 +50,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
 # shellcheck source=lib/forge-url.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
+# shellcheck source=lib/forge-cli.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
 
 CTX_REPO=""
 forge=""
@@ -97,7 +99,7 @@ case "$forge" in
   github)
     args=(--json viewerPermission)
     [[ -z "$project" ]] || args=("$project" "${args[@]}")
-    if out=$(gh repo view "${args[@]}" 2>&1); then
+    if out=$(anchor_forge gh repo view "${args[@]}"); then
       access=$(jq -r '.viewerPermission // empty' <<<"$out" 2>/dev/null || true)
       case "$access" in
         TRIAGE|WRITE|MAINTAIN|ADMIN) can=1 ;;
@@ -113,7 +115,7 @@ case "$forge" in
     [[ -z "$project" ]] || path=$(jq -rn --arg p "$project" '$p | @uri')
     args=("projects/$path")
     [[ -z "$host" ]] || args+=(--hostname "$host")
-    if out=$(glab api "${args[@]}" 2>&1); then
+    if out=$(anchor_forge glab api "${args[@]}"); then
       # The higher of the project's own level and the one inherited from its
       # group. Neither is set on a project the user isn't a member of, and
       # the whole object is null for a caller who isn't signed in.
