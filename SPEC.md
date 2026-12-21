@@ -452,12 +452,20 @@ check.
 - **[PREPARE-11]** If a claim about prior workflow or current state lacks a citable
   source, then the system shall omit it from the description.
 - **[PREPARE-12]** Where a predecessor CR was captured, the system shall record the
-  ordering dependency in the description, by the predecessor's full reference
-  where it is in another project, and, on GitLab, on the forge. The description
-  shall state the dependency as a bare reference and shall not say whether the
-  forge enforces the order; where it doesn't (GitHub, or a GitLab link that was
-  refused), the system shall tell the author in the session instead. That is a
-  limitation of the tooling, not something a reviewer reads the description for.
+  ordering dependency on the forge where the forge holds one (a GitLab merge
+  request dependency, in any project, or a GitHub stack the CR is linked into,
+  which holds only a predecessor in the same repository), and in the
+  description only where it doesn't. The forge shows its own dependency beside
+  the description, so a `Depends on` line there as well says the same thing
+  twice. Where the description carries it, it shall state the dependency as a
+  bare reference, by the predecessor's full reference where it is in another
+  project, and shall not say whether the forge enforces the order; where it
+  doesn't (GitHub outside a stack, or a link that wasn't set), the system shall
+  tell the author in the session instead. That is a limitation of the tooling,
+  not something a reviewer reads the description for. If the forge doesn't take
+  a link the approved description left to it, then the system shall add the
+  `Depends on` line to the description before writing it (CONFIRM-19), so the
+  CR is never left with no ordering signal.
 - **[PREPARE-13]** When a drafted description is ready, the system shall present it
   to the user in a visual review (the current description vs. the draft, via the
   review wrapper) before any write prompt, and shall write it to the CR on a clean
@@ -2778,6 +2786,13 @@ govern what the user must have read before that happens.
   the same batch of tool calls as the write that saves the draft. A question
   dialog can cover the reply above it, so text presented only there is text the
   user may not have seen when they answer.
+- **[CONFIRM-19]** The system shall add a `Depends on` reference to an approved
+  description, where the forge didn't take the ordering link the description
+  left to it (PREPARE-12), without asking for approval of the line. The line is
+  a bare reference in a fixed form, standing in for a link the author asked for
+  when they named the predecessor, not prose; and the link's result is known
+  only after the CR opens, past the review that approved the rest. The system
+  shall say in its report that it added the line.
 
 ### SANITIZE — Sanitizing what reaches a destination
 

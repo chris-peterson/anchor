@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Set a change request's ordering dependency on the forge, and announce it.
 #
-# When a CR must land after another one, /anchor:prepare-review records the
-# order in the description (`Depends on !<iid>`) and, on GitLab, sets a merge
-# request dependency so the forge refuses the merge until the predecessor lands
-# (PREPARE-12). This is that second half.
+# When a CR must land after another one, /anchor:prepare-review sets the order
+# on the forge where the forge holds one, and writes it into the description
+# (`Depends on !<iid>`) only where it doesn't (PREPARE-12). On GitLab that's a
+# merge request dependency, so the forge refuses the merge until the
+# predecessor lands. This is that link.
 #
 # Why a script (not skill prose): the call, the status ladder the skill degrades
 # on, and the announcement are all deterministic. Setting the link here is what
@@ -33,7 +34,8 @@
 #
 # GitHub has no dependency between pull requests, so there every predecessor is
 # `not-supported` and no forge call is made. The ordering there is the stack
-# (scripts/stack.sh link) and the description's `Depends on #<num>` line.
+# (scripts/stack.sh link), or outside one the description's `Depends on #<num>`
+# line.
 #
 # A predecessor is named by its iid (`12` or `!12`) in this project, or by its
 # full reference (`group/project!12`) or web address in another one.
