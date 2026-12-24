@@ -10,10 +10,14 @@
 # writes the files the review reads.
 #
 # Usage:
-#   review-reply.sh --state <dir> --replies <replies.json> [--path <p>...] [--repo <path>]
+#   review-reply.sh --state <dir> [--replies <replies.json>] [--path <p>...] [--repo <path>]
 #
 # <dir> is the REVIEW_STATE the review printed. The --path list is the one the
 # next review will be given: the replies are anchored in what it shows.
+#
+# --replies is left out only where the review returned no comments: an approval
+# sent back because a file was saved while it was open (DIFF-52). The context
+# file then says that in place of a table.
 #
 # The replies file, written by the skill, answers the review's comments by their
 # 1-based position in REVIEW_OUTPUT's comments array:
@@ -65,6 +69,10 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$state" && -s "$state/reviewed" && -f "$state/comments.json" ]] \
   || { echo "review-reply.sh: --state must name the REVIEW_STATE a changes-requested review printed" >&2; exit 64; }
+if [[ -z "$replies" && "$(jq length "$state/comments.json")" == 0 ]]; then
+  replies="$state/replies.json"
+  echo '{"replies": []}' > "$replies"
+fi
 [[ -n "$replies" && -r "$replies" ]] || { echo "review-reply.sh: --replies needs a readable file" >&2; exit 64; }
 ctx_resolve_repo
 anchor_reject_absolute review-reply.sh "${paths[@]+"${paths[@]}"}" || exit $?
@@ -217,7 +225,10 @@ order=$(jq -c --slurpfile n "$state/notes.json" '
 jq -r --slurpfile n "$state/notes.json" --slurpfile c "$comments" --slurpfile q "$quoted" --argjson o "$order" '
   def outcome: {answered:"answered", done:"🏁 as asked", different:"⚠️ done differently"}[.];
   def cell: gsub("\n"; " ") | gsub("\\|"; "\\|");
-  (.replies | sort_by($o[.comment | tostring])) as $rs
+  if (.replies | length) == 0 then
+    "# Edited during your review",
+    "You approved this change, and these files were saved after it was staged for that review. Only what was saved since is shown here; approving it approves the whole change."
+  else (.replies | sort_by($o[.comment | tostring])) as $rs
   | ([$rs[] | .comment as $i | select([$n[0][] | select(.id == $i)] | length == 0)] | length) as $off
   | "# Reply to your review",
     "What I did with each of your notes; each reply is on its line in the diff\(if $off > 0 then ", or written out below" else "" end). Leave a note on one to answer it.",
@@ -227,6 +238,7 @@ jq -r --slurpfile n "$state/notes.json" --slurpfile c "$comments" --slurpfile q 
       | ($note.where // null) as $w
       | ([$q[] | select(.id == $x.comment)] | first | .where // null) as $qw
       | "| \($o[$x.comment | tostring]) | \($c[0][$x.comment - 1].body | split("\n")[0] | cell) | \($x.status | outcome) | \(if $w then ([$w] + ($note.also // []) | map("`\(.)`") | join(", ")) else "[below](#reply-\($o[$x.comment | tostring]))" + (if $qw then ", `\($qw)`" else "" end) end) |")
+  end
 ' "$replies" > "$state/reply-head.md"
 jq -r --slurpfile n "$state/notes.json" --slurpfile c "$comments" --slurpfile q "$quoted" --argjson o "$order" '
   def outcome: {answered:"answered", done:"🏁 as asked", different:"⚠️ done differently"}[.];

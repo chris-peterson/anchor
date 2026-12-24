@@ -185,11 +185,24 @@ anchor_review_snapshot() {
   fi
   tree=$(GIT_INDEX_FILE="$idx" git write-tree)
   rm -f "$idx"
+  anchor_changeset_commit "$tree" "anchor: a reviewed changeset as its review closed"
+}
+
+# anchor_staged_snapshot
+# The same commit for the index as it stands: what a commit would carry, with
+# nothing of the working tree's since. The next review from here shows what was
+# saved after the staging.
+anchor_staged_snapshot() {
+  anchor_changeset_commit "$(git write-tree)" "anchor: a changeset as it was staged for review"
+}
+
+# anchor_changeset_commit <tree> <message>
+anchor_changeset_commit() {
   local -a parent=()
   ! git rev-parse --verify --quiet HEAD >/dev/null || parent=(-p HEAD)
   GIT_AUTHOR_NAME=anchor GIT_AUTHOR_EMAIL=anchor@localhost \
   GIT_COMMITTER_NAME=anchor GIT_COMMITTER_EMAIL=anchor@localhost \
-    git commit-tree "$tree" "${parent[@]+"${parent[@]}"}" -m "anchor: a reviewed changeset as its review closed"
+    git commit-tree "$1" "${parent[@]+"${parent[@]}"}" -m "$2"
 }
 
 # anchor_local_base

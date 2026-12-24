@@ -1557,7 +1557,7 @@ this" nullability from SARIF's `notApplicable`.
 | `verdict` | `diff` (revdiff) | `edit` | meaning |
 |---|---|---|---|
 | `approved` | a lone `approve` note, or a note on the Review box's `approve` line (DIFF-42), with no other note of the reviewer's but a plain yes | saved, changed or not | clean — proceed |
-| `changes-requested` | a note of the reviewer's, and none on the Review box (exit 10); or an `approve` choice with any other note, or with the draft edited (`approveIntent: true`) | — | blocking feedback to address |
+| `changes-requested` | a note of the reviewer's, and none on the Review box (exit 10); or an `approve` choice with any other note, or with the draft edited, or on a changeset whose files were saved after they were staged for the review (DIFF-52) (`approveIntent: true`) | — | blocking feedback to address |
 | `rejected` | a lone `reject` note, or a note on the Review box's `reject` line | exited 1 (`ZQ`, `:cq`), or saved empty | the reviewer declined — nothing the review gates happens, and nothing falls back |
 | `incomplete` | — | — | not every hunk was reviewed; for a tool that tracks per-hunk review (`capabilities.perHunkReview`) |
 | `no-verdict` | exit 1, or `q` with no note of the reviewer's, or notes on both the `approve` and `reject` lines (`raw.exitCode` `undecided`) | closed without saving (`undecided`), or any other non-zero exit | no usable verdict — the cause (closed early, tool error, an aborted edit, or no verdict chosen) is read from `raw.exitCode` and `capabilities.producesVerdict` |
@@ -1955,6 +1955,19 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   request to revise the whole set, so a quit with answers in it is the reviewer
   finishing, and reading it as a revision would send the batch back unpublished;
   the counts let them check what they are confirming before anything publishes.
+- **[DIFF-52]** Where a local-changes review of named paths shows the working
+  tree and is approved, the system shall compare every file it showed with what
+  was staged when the review opened, and where any differs shall return
+  `changes-requested` with `approveIntent`, name each such file, and keep the
+  changeset as it was staged as the state a reply (DIFF-37) opens from, so the
+  next review shows only what was saved since, under a heading that says so. The
+  review tool reads a file from the working tree when the reviewer opens it, and
+  the commit carries the index (COMMIT-04b), so an edit saved in between is on
+  screen and approved, then left out of the commit with nothing said. Staging the
+  file as the review closes would trade that for the opposite failure: a file
+  saved after the reviewer opened it was never on screen, and nothing the tool
+  returns says which of the two happened. A review of the index (DIFF-33) shows
+  what the commit carries, so an edit during it changes nothing.
 - **[DIFF-30]** The system shall move the input focus to the split it opens. A
   split opened through the terminal's scripting interface is created without
   being selected, so the review draws in a pane the keyboard does not reach and

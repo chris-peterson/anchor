@@ -156,6 +156,7 @@ address, and the verdict says whether it blocks.
 | --- | --- |
 | `approved` | Proceed to the skill's next step. The reviewer chose `approve` and wrote nothing else but a plain yes (`ok`, `lgtm`, 👍); each of those comes back with `target` `verdict`: relay one only where it says more than the choice. Where `editedFields` carries the artifact's target, that text *is* the artifact (`edit` mode's saved buffer, the draft as saved before an edit review was switched to the viewer, or a draft edited with `e` in revdiff with no note left beside it, which approves the edit whether or not a choice was made), and the review has written it over the draft file the skill passed in (the right side of `--files`, or `--message-file`): publish from that file, without re-drafting or re-presenting it for approval. A review of items (a batch, a review round) is the exception: its other notes come back with the approval, and its own item-by-item read (`batch-review.md`, or the round's read in `/anchor:review`) says what each one does |
 | `changes-requested` with `approveIntent: true` | The reviewer chose `approve` and also left notes (with or without editing the draft in the viewer): they approved everything except what the notes ask. Nothing publishes as drafted. Act on it as `changes-requested` below: apply each note, and carry out one that asks for follow-up instead (*file an issue for this*), through `/anchor:issue` where it asks for an issue. The re-review then shows only what changed since they closed it, with each note answered, and the manifest says this is their approval coming back for those notes alone. Their `approve` is not among `comments`, so there is nothing to answer for it |
+| `changes-requested` with `REVIEW_UNSTAGED=<path>` lines | The reviewer approved, and each file named was saved after it was staged for the review, usually from their own editor. It may or may not have been on screen, so nothing commits yet. Don't stage it and go on: re-open the review as below, "An approval that came back for an edit" |
 | `changes-requested` | Nothing proceeds. Fold in every comment, into the `editedFields` text where it carries the artifact's target (the reviewer edited the draft before switching to the viewer, or with `e` in revdiff, which also writes it over the draft file) and into the draft otherwise, echo them back in the review-feedback table from `execute-quietly.md`, and re-review (a changeset as a reply, below). A file the reviewer changed in the working tree with `e` is their own edit rather than an annotation: read it per `reviewer-edits.md` |
 | `rejected` | The reviewer chose `reject`. Nothing the review gates happens, and nothing falls back: say it stopped, with no error banner, and relay any note they left (`comments` with `target` `verdict` carry the note they chose with). Don't redraft or reopen unless they ask |
 | `incomplete` | The reviewer closed with changes unreviewed, a partial pass. Ask what they want to change, then re-review |
@@ -232,6 +233,18 @@ and the verdict says which. Another `changes-requested` prints the next
 `REVIEW_STATE`, holding only that feedback. A review with no `REVIEW_STATE` (a
 `--staged-path` commit, or a viewer that can't preload notes) re-reviews the
 whole changeset.
+
+**An approval that came back for an edit** (`REVIEW_UNSTAGED`) has no comments to
+answer. Read the edit per `reviewer-edits.md`: it is usually a fix to keep, and
+a question typed into the file is answered and taken out. Re-run the tests, since
+they passed without it, and revise the drafted message if the edit made it wrong.
+Then seed with `review-reply.sh --state <REVIEW_STATE> --path <p>...`, with no
+`--replies`, and re-open with `--reply <REVIEW_STATE>` as above. Add any file
+named that isn't in the `--path` list yet to the list for the seed, the review,
+and the commit. The review shows only what was saved since, and the manifest says
+so: *You approved this; `<path>` was saved while the review was open, so this
+shows that edit.* Its `approved` covers the whole changeset, and its
+`REVIEW_INDEX` is the one the commit takes.
 
 ## When the review didn't grade it
 

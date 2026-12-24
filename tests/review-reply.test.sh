@@ -32,7 +32,8 @@ mkdir -p "$bin"
 # typed into the pane's question. The stub revdiff the script runs records its
 # argv to $REVDIFF_ARGS_FILE and the REVDIFF_* variables the command sets to
 # $REVDIFF_ENV_FILE, answers with $REVDIFF_STUB_OUTPUT, and copies the context
-# file to $REVDIFF_CONTEXT_CAPTURE.
+# file to $REVDIFF_CONTEXT_CAPTURE. It evals $REVDIFF_STUB_DURING while the review
+# is open, for a file saved from the reviewer's own editor.
 cat > "$bin/stub-host-runner.sh" <<'EOF'
 #!/usr/bin/env bash
 TERM=xterm sh -c "$1" </dev/null >/dev/null 2>&1
@@ -55,6 +56,7 @@ out=""
 for a in "$@"; do
   case "$a" in --output=*) out="${a#*=}" ;; esac
 done
+[ -z "${REVDIFF_STUB_DURING:-}" ] || eval "$REVDIFF_STUB_DURING"
 [ -n "$out" ] && printf '%s' "${REVDIFF_STUB_OUTPUT:-}" > "$out"
 [ -n "${REVDIFF_CONTEXT_CAPTURE:-}" ] && cp "(context).md" "$REVDIFF_CONTEXT_CAPTURE"
 exit "${REVDIFF_STUB_RC:-0}"
@@ -291,3 +293,73 @@ printf 'beta\nb2\nb3\n' > "$repo/b.txt"
 rc=0; ( cd "$repo" && bash "$dispatch" --local --staged-path b.txt --reply "$state" ) >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 64 ] || fail "--reply with --staged-path should exit 64, got $rc"
 ok "--reply answers a working-tree --local review only"
+
+# --- a file saved while the review is open --------------------------------------
+# revdiff reads the working tree, and the commit takes what was staged when the
+# review opened, so an approval can't cover a file saved in between (DIFF-52).
+edits="$work/edits"
+git init --quiet -b main "$edits"
+git -C "$edits" config user.email "t@example.com"
+git -C "$edits" config user.name "T"
+git -C "$edits" config commit.gpgsign false
+printf 'one\ntwo\n' > "$edits/a.txt"
+printf 'x\n' > "$edits/b.txt"
+printf 'p\n' > "$edits/peer.txt"
+git -C "$edits" add -A
+git -C "$edits" commit --quiet -m first
+git -C "$edits" switch --quiet -c feat
+printf 'one\nTWO\n' > "$edits/a.txt"
+printf 'x\ny\n' > "$edits/b.txt"
+printf 'p\npeer\n' > "$edits/peer.txt"
+erun() { ( cd "$edits" && bash "$dispatch" --skill commit --local --message-file "$msg" --path a.txt --path b.txt "$@" ); }
+
+export REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## (context).md:1 ( )\napprove'
+o=$(erun)
+[ "$(key REVIEW_VERDICT "$o")" = approved ] || fail "nothing was saved during the review, so the approval stands: $o"
+! grep -q '^REVIEW_UNSTAGED=' <<<"$o" || fail "a file outside the review is not reported: $o"
+
+o=$(REVDIFF_STUB_DURING='printf "one\nTWO\nTHREE\n" > a.txt' erun 2>"$work/err"); j=$(key REVIEW_OUTPUT "$o")
+[ "$(key REVIEW_VERDICT "$o")" = changes-requested ] || fail "an approval can't cover an edit the commit would leave behind: $o"
+[ "$(jq -c '[.approveIntent, .comments]' <<<"$j")" = '[true,[]]' ] || fail "it is still an approval, with nothing to answer: $j"
+[ "$(key REVIEW_UNSTAGED "$o")" = a.txt ] || fail "the edited file is named, and only that one: $o"
+grep -q 'a\.txt' "$work/err" || fail "stderr names what changed: $(cat "$work/err")"
+ok "--local: a file saved while the review was open sends the approval back, naming the file"
+
+state=$(key REVIEW_STATE "$o")
+[ "$(git -C "$edits" show "$(cat "$state/reviewed"):a.txt")" = "$(printf 'one\nTWO')" ] \
+  || fail "the next review starts from what was staged, so the edit is in it"
+s=$( cd "$edits" && bash "$seed" --state "$state" --path a.txt --path b.txt 2>&1 ) || fail "with no comments, no replies file is needed: $s"
+o=$(erun --reply "$state")
+grep -qxF -- '--only=a.txt' "$work/args" || fail "the reply shows the edited file: $(cat "$work/args")"
+! grep -qxF -- '--only=b.txt' "$work/args" || fail "the reply leaves out the file that didn't change: $(cat "$work/args")"
+grep -qxF '# Edited during your review' "$work/context" || fail "the context file says why it reopened: $(cat "$work/context")"
+! grep -q 'you asked' "$work/context" || fail "with no comments there is no reply table: $(cat "$work/context")"
+[ "$(key REVIEW_VERDICT "$o")" = approved ] || fail "approving the edit settles it: $o"
+( cd "$edits" && bash "$here/../scripts/commit.sh" --mode new --no-push --message-file "$msg" \
+    --reviewed-index "$(key REVIEW_INDEX "$o")" --path a.txt --path b.txt ) >"$work/commit" 2>&1 || fail "the approved edit commits: $(cat "$work/commit")"
+[ "$(git -C "$edits" show HEAD:a.txt)" = "$(printf 'one\nTWO\nTHREE')" ] || fail "the commit carries the edit"
+[ "$(git -C "$edits" status --porcelain)" = ' M peer.txt' ] || fail "nothing reviewed is left behind: $(git -C "$edits" status --porcelain)"
+ok "--reply: shows only the edit, and approving it commits everything that was on screen"
+
+printf 'one\nTWO\nTHREE\nfour\n' > "$edits/a.txt"
+printf 'x\ny\nz\n' > "$edits/b.txt"
+o=$(REVDIFF_STUB_DURING='touch a.txt' erun)
+[ "$(key REVIEW_VERDICT "$o")" = approved ] || fail "a save that changed nothing doesn't reopen the review: $o"
+o=$(REVDIFF_STUB_DURING='rm a.txt' erun 2>/dev/null)
+[ "$(key REVIEW_UNSTAGED "$o")" = a.txt ] || fail "a file deleted during the review is an edit too: $o"
+printf 'one\nTWO\nTHREE\nfour\n' > "$edits/a.txt"
+o=$(REVDIFF_STUB_OUTPUT=$'## (context).md:1 ( )\nreject' REVDIFF_STUB_DURING='rm a.txt' erun 2>/dev/null)
+[ "$(key REVIEW_VERDICT "$o")" = rejected ] || fail "a reject stays a reject: $o"
+printf 'one\nTWO\nTHREE\nfour\n' > "$edits/a.txt"
+git -C "$edits" add a.txt
+printf 'left out\n' >> "$edits/a.txt"
+o=$( cd "$edits" && bash "$dispatch" --skill commit --local --message-file "$msg" --staged-path a.txt )
+[ "$(key REVIEW_VERDICT "$o")" = approved ] || fail "a --staged-path review shows the index, so the hunks left out are no edit: $o"
+ok "--local: a save with no change, a reject, and a --staged-path review keep their verdicts"
+
+# A review widened with --from also shows files the commit doesn't carry.
+git -C "$edits" reset --quiet --hard
+printf 'one\nTWO\nTHREE\nfour\n' > "$edits/a.txt"
+o=$( cd "$edits" && REVDIFF_STUB_DURING='printf "x\nedited\n" > b.txt' bash "$dispatch" --skill commit --local --from HEAD~1 --message-file "$msg" --path a.txt 2>/dev/null )
+[ "$(key REVIEW_UNSTAGED "$o")" = b.txt ] || fail "--from shows b.txt, so an edit to it is named: $o"
+ok "--local --from: an edit to a file shown beside the commit is named too"

@@ -298,6 +298,17 @@ emit_review() {
     echo "review-diff.sh: the draft was edited in $review_tool and nothing else was left, so the edit is approved" >&2
     verdict=approved
   fi
+  # An approval covers what the commit will carry only while the files shown
+  # still match what was staged for it (DIFF-52).
+  local unstaged="" state_from="" p
+  if [[ "$verdict" == approved ]] && declare -F review_unstaged >/dev/null; then
+    unstaged=$(review_unstaged)
+    if [[ -n "$unstaged" ]]; then
+      echo "review-diff.sh: approved, but these files were saved after they were staged for the review, so the commit would leave that out; review what changed in them:" >&2
+      while IFS= read -r p; do echo "  $p" >&2; done <<<"$unstaged"
+      verdict=changes-requested approve_intent=true state_from=staged
+    fi
+  fi
   # The agent's own notes (a reply, or what it said about its changes) come back
   # among the reviewer's, as the notes preloaded: only an edited or a new one is
   # the reviewer answering. A review of items reads every returned note itself.
@@ -318,7 +329,7 @@ emit_review() {
   # Saved only where the next review can carry the replies.
   if [[ "$verdict" == changes-requested ]] && declare -F review_state_save >/dev/null \
      && [[ "$(jq -r '.preloadsAnnotations // false' <<<"$diff_tool_caps")" == true ]]; then
-    review_state_save "$comments"
+    review_state_save "$comments" "$state_from"
   fi
 
   local out
@@ -349,6 +360,9 @@ emit_review() {
     local returned_file="${review_annotations%.md}.returned.json"
     printf '%s\n' "$returned" > "$returned_file"
     echo "REVIEW_RETURNED=$returned_file"
+  fi
+  if [[ -n "$unstaged" ]]; then
+    while IFS= read -r p; do echo "REVIEW_UNSTAGED=$p"; done <<<"$unstaged"
   fi
   [[ "$hide_hints" != true ]] || echo "REVIEW_HIDE_HINTS=${review_hints_slug:-diff}"
   echo "REVIEW_VERDICT=$verdict"

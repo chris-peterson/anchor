@@ -8,6 +8,8 @@
 # and, for --local, a line before the tool opens:
 #   REVIEW_INDEX=<id>   the reviewed paths' index entries, for commit.sh
 #                       --reviewed-index (scripts/lib/stage-paths.sh)
+# and one after it closes, for each file an approval can't cover:
+#   REVIEW_UNSTAGED=<path>   shown, and saved since it was staged (DIFF-52)
 #
 # Every review opens in `diff` (revdiff), a lone first draft included; `edit` runs
 # only when asked for with --mode, for a draft with no prior version that
@@ -130,6 +132,10 @@ set -euo pipefail
 #     (`reviewed`, a commit), the comments it returned (`comments.json`), and
 #     on a reply, the changeset as each review before it closed (`earlier`,
 #     oldest first).
+#   A `--local` review of named paths that is approved after one of the files it
+#     shows was saved comes back `changes-requested` with `approveIntent` and no
+#     comments, a REVIEW_UNSTAGED=<path> for each, and a REVIEW_STATE holding the
+#     changeset as it was staged, so --reply shows only what was saved since.
 #   --probe  report how a review would resolve, and exit without launching
 #     anything — what a skill asks before deciding whether a visual review is
 #     available at all. Pass it the same mode flag and paths as the launch: the
@@ -920,17 +926,35 @@ export diff_range diff_staged diff_paths files_left files_right files_name revie
 export message_file review_skill review_annotations review_seeded review_reply review_items review_untracked
 export review_own_context review_hints_slug
 
-# Taken before the tool opens, so it names what the reviewer was shown.
+# What the commit will carry, taken as the review opens. revdiff reads the
+# working tree, so what the reviewer is shown can move on from it: see
+# review_unstaged.
 [[ -z "$review_index" ]] || echo "REVIEW_INDEX=$review_index"
 
+# The files this review shows that hold something the index doesn't, one per
+# line (DIFF-52). The viewer reads each from the working tree as the reviewer
+# opens it, and the commit takes what was staged at launch, so a file saved in
+# between was on screen or not depending on when it was opened: an approval
+# can't say which text it covers. Nothing where the review showed the index, or
+# named no paths. A submodule's own uncommitted work is never the commit's.
+review_unstaged() {
+  [[ -n "$review_index" && -n "$diff_paths" && "$diff_staged" -eq 0 ]] || return 0
+  git -c core.quotePath=false diff --name-only --no-renames --ignore-submodules=dirty \
+    -- "${review_specs[@]+"${review_specs[@]}"}"
+}
+
+# review_state_save <comments> [staged]
 # Called by the adapter once a review returns `changes-requested`. The tree is
 # taken as the review closed, so an edit the reviewer made in the tool is part
 # of what they saw, and the next review (--reply) shows only what answered them.
+# With `staged` it is taken as the index stands, for the approval review_unstaged
+# sent back: the edit is what the next review is for.
 review_state_save() {
   [[ "$header_mode" == local && "$diff_staged" -eq 0 ]] || return 0
   local dir
   dir=$(anchor_tmpdir anchor-review-state)
-  anchor_review_snapshot "${review_paths[@]+"${review_paths[@]}"}" > "$dir/reviewed"
+  if [[ "${2:-}" == staged ]]; then anchor_staged_snapshot > "$dir/reviewed"
+  else anchor_review_snapshot "${review_paths[@]+"${review_paths[@]}"}" > "$dir/reviewed"; fi
   printf '%s\n' "$1" > "$dir/comments.json"
   if [[ -n "$local_from" ]]; then
     printf '%s\n' "$local_base" > "$dir/from"
