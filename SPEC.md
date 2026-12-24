@@ -301,6 +301,12 @@ behavior, not an independent authority — review them against the source.
   `origin/main` under git's defaults; read as the pushed copy, its plain push is
   refused after the review was approved, and its unpushed commits are counted
   against `main`.
+- **[COMMIT-30]** Where git is configured to push the branch to a remote other
+  than `origin` (the branch's `pushRemote`, `remote.pushDefault`, or its
+  upstream's remote, in the order git reads them), the system shall make the
+  branch's first push to that remote in place of COMMIT-29's `origin`. A
+  contributor without write access to `origin` pushes to a fork; a first push
+  sent to `origin` regardless is refused there after the commit is made.
 
 ### AMEND — Amend
 
@@ -486,6 +492,10 @@ check.
   project's own labels and, where exactly one plausibly fits, one of its open
   milestones to the change request, adding to rather than replacing what the CR
   already carries, and asking the author where the choice is not clear.
+- **[PREPARE-30]** Where the user cannot set a CR's labels and milestone on the
+  project (below triage access on GitHub, below Developer on GitLab), the system
+  shall skip PREPARE-18 and say that it did. A contributor can open a CR from a
+  fork (PREPARE-29) into a project whose labels are a maintainer's to set.
 - **[PREPARE-19]** Where the change request resolves an issue on its own forge, the
   system shall reference that issue in the description with the forge's closing
   keyword, so that merging the change request closes the issue.
@@ -553,6 +563,15 @@ check.
   rather than tell the author the order can't be enforced. The predecessor's iid
   form returned `404` on an instance whose API set the same link by id, and the
   skill read that as a missing API.
+- **[PREPARE-29]** Where a plain `git push` sends the branch to a remote other
+  than `origin` (the branch's `pushRemote`, `remote.pushDefault`, or its
+  upstream's remote, in the order git reads them), the system shall read the
+  branch as pushed from that remote, and shall open the CR from that remote's
+  project into `origin`'s: `--head <owner>:<branch>` on GitHub, `--head
+  <project>` on GitLab. On GitHub it shall open that PR without an assignee,
+  which GitHub refuses from someone without triage access. A contributor without write access to `origin` pushes
+  to a fork, and a branch looked for on `origin` alone reads as never pushed,
+  which sends the flow to `/anchor:commit` for a push that already happened.
 
 ### REVIEW — Review a change request
 
@@ -1342,6 +1361,12 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   draft in a review tool (`diff`, on a create as on an update) before
   asking anything about writing it, and shall ask in chat only where the review
   did not grade the draft.
+- **[ISSUES-16]** Where the user cannot set an issue's assignee, labels, and
+  milestone on the target project (below triage access on GitHub, below Planner
+  on GitLab), the system shall file the issue without them and say so with the
+  draft it presents for approval. Anyone who can see a project can file an
+  issue in it; a create that carries an assignee the forge refuses is reported
+  as failed after the issue already exists.
 
 ### BACKLOG — Backlog
 

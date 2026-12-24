@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`/anchor:commit` and `/anchor:prepare-review` can now work from a fork.** A contributor without write access to `origin` pushes to a fork. `/anchor:commit` sent a new branch's first push to `origin`, where it was refused after the commit was made, and `/anchor:prepare-review` looked for the branch on `origin` alone, so a branch already on the fork read as unpushed. Both now use the remote `git push` sends the branch to (set `git config remote.pushDefault <fork remote>` once per clone), and the PR or MR is opened from the fork into `origin`'s project.
+- **`/anchor:issue` can now file an issue in a repo you can't triage.** Filing passed an assignee and labels on every create, which GitHub refuses from a contributor with read access: the issue was created and the skill then reported a failure. The skill now checks whether you can set an issue's assignee, labels, and milestone on the target project, and where you can't, files the title and body alone and says so with the draft. `/anchor:prepare-review` asks the same before labelling a CR or attaching a milestone, and skips that step with a line saying so.
+
 ## 2.3.2
 
 ### Fixed
