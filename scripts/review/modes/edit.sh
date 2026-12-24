@@ -105,7 +105,7 @@ editor_commit_scissors="# $editor_scissors"
 # shellcheck disable=SC2154
 editor_context() {
   local viewer chords=0 cta
-  ! anchor_hints_on edit || ! editor_chords "$1" || chords=1
+  ! anchor_hints_on || ! editor_chords "$1" || chords=1
   viewer=$(editor_viewer)
   if [[ "$chords" -eq 1 ]]; then
     cta="\`ZZ\` approve the text above the line, as saved
