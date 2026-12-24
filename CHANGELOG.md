@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **A change request's dependency on another isn't repeated in its description.** `/anchor:prepare-review` links a CR to the one it must land after on the forge (a merge request dependency on GitLab, the stack on GitHub), and also wrote `Depends on` into the description, so the reviewer read the same dependency twice. The description now carries that line only where the forge has no link: a GitHub PR that isn't stacked on its predecessor, which includes any predecessor in another repository. If the forge refuses a link, the line is added to the description in its place, and the report says so.
+
 ### Fixed
 
 - **`/anchor:commit` and `/anchor:prepare-review` can now work from a fork.** A contributor without write access to `origin` pushes to a fork. `/anchor:commit` sent a new branch's first push to `origin`, where it was refused after the commit was made, and `/anchor:prepare-review` looked for the branch on `origin` alone, so a branch already on the fork read as unpushed. Both now use the remote `git push` sends the branch to (set `git config remote.pushDefault <fork remote>` once per clone), and the PR or MR is opened from the fork into `origin`'s project.

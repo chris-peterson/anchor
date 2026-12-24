@@ -130,17 +130,25 @@ the CR on a `201`. A subscriber that read the CR on its `cr.created` read it
 before the dependency existed, so a link set any other way leaves that
 subscriber's record without it.
 
-**GitHub — no native cross-PR dependency exists.** There's nothing to set; the
-ordering lives in the description as a prose reference, which the forge does *not*
-enforce. (GitHub has "blocked by" for issues, not PRs.)
+**GitHub — the stack is the only native link.** A PR stacked on its predecessor
+is linked into a GitHub stack (`scripts/stack.sh link`), which shows the order in
+the stack view. A stack lives in one repository, since each PR targets the
+branch of the one below, so a predecessor in another repository can't be in it.
+Outside a stack there's nothing to set: GitHub has "blocked by"
+for issues, not PRs, so the ordering lives in the description as a prose
+reference, which the forge does *not* enforce.
 
-**The prose reference (both forges, always when a dependency exists).** Add a line
-to the description: `Depends on !<iid>` (GitLab) / `Depends on #<num>` (GitHub) —
-bare, so it autolinks — and nothing more. A predecessor in another project takes
-its full reference (`<group>/<project>!<iid>`) or its URL, since a bare `!<iid>`
-links to that number in the current project. On GitLab this *complements* the
-enforced block; on GitHub (or a GitLab fall-back) it's the only signal. Either
-way, don't narrate whether the forge enforces the order: that's a tooling
+**The prose reference (only where the forge has no link).** A forge
+link shows beside the description, so the description doesn't repeat it: no
+`Depends on` line alongside a GitLab dependency or a linked GitHub stack. Where
+there's no link — a GitHub predecessor outside the stack, or a link the forge
+refused — add a line to the description: `Depends on !<iid>` (GitLab) /
+`Depends on #<num>` (GitHub) — bare, so it autolinks — and nothing more. A
+predecessor in another project takes its full reference (`<group>/<project>!<iid>`)
+or its URL, since a bare `!<iid>` links to that number in the current project.
+The description is approved before the link is set, so where the link is
+refused the line is added after the fact, before the description is written.
+Either way, don't narrate whether the forge enforces the order: that's a tooling
 limitation, not something the reviewer needs from the description. Where it
 matters, tell the author in the session instead.
 
