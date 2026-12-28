@@ -745,6 +745,50 @@ o=$( cd "$here/.." && PATH="$work/tmuxbin:$PATH" TMUX=stub ANCHOR_HOST_RUNNER=''
 [ "$(jq -r .raw.exitCode <<<"$j")" = undecided ] || fail "a --files review run by a relative path should reach its host: $(jq -c '{verdict,raw}' <<<"$j")"
 ok "revdiff: a --files review run by a relative path still reaches its host"
 
+# DIFF-25d: a host is handed `<project>: review: <subject>`. A stub zellij
+# records the name its pane was opened with and runs the pane's script in place.
+mkdir -p "$work/zjbin"
+cat > "$work/zjbin/zellij" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = run ] || exit 0
+while [ "$1" != -- ]; do
+  [ "$1" != --name ] || printf '%s\n' "$2" > "$ZELLIJ_STUB_NAME"
+  shift
+done
+shift
+echo terminal_1
+"$@" </dev/null >/dev/null 2>&1
+EOF
+chmod +x "$work/zjbin/zellij"
+# named_as <want> <dir> <args...>: the pane's name for a review run from <dir>.
+named_as() {
+  local want="$1" dir="$2" got; shift 2
+  rm -f "$work/pane-name"
+  ( cd "$dir" && PATH="$work/zjbin:$PATH" ZELLIJ=0 ZELLIJ_PANE_ID='' ZELLIJ_STUB_NAME="$work/pane-name" \
+      TMUX='' ANCHOR_HOST_RUNNER='' WSL_DISTRO_NAME='' WSLENV='' TERM=xterm \
+      bash "$dispatch" "$@" >/dev/null 2>"$work/err.txt" </dev/null ) || true
+  got=$(cat "$work/pane-name" 2>/dev/null) || got="no pane: $(cat "$work/err.txt")"
+  [ "$got" = "$want" ] || fail "the pane should be named '$want', got '$got'"
+}
+widget="$work/widget-checkout"
+git clone --quiet "$repo" "$widget"
+git -C "$widget" remote set-url origin https://example.com/acme/widget.git
+named_as "widget: review: second" "$widget" --previous
+named_as "widget: review: #12: Retry uploads" "$widget" --previous --title 'Review of widget#12: Retry uploads'
+named_as "widget: review: other#4: Retry uploads" "$widget" --previous --title 'other#4: Retry uploads'
+named_as "widget: review: Two lines" "$widget" --files "$work/current.md" "$work/draft.md" --title $'Two\nlines'
+# --repo names the project under review, not the one the session is in.
+named_as "widget: review: second" "$repo" --repo "$widget" --previous
+# A batch is laid out in a scratch repo with no origin, so it takes the caller's.
+batch_tree="$work/batch/tree"
+git clone --quiet "$repo" "$batch_tree"
+git -C "$batch_tree" remote remove origin
+printf 'title: New\n' > "$batch_tree/new.md"
+printf '## new.md\nnew issue\n' > "$work/batch-notes.md"
+named_as "widget: review: 6 new Issues" "$widget" --repo "$batch_tree" HEAD --untracked \
+  --annotations "$work/batch-notes.md" --title '6 new Issues'
+ok "a review's pane is named for its project and subject"
+
 # rc 1 -> no-verdict (tool error)
 export REVDIFF_STUB_RC=1 REVDIFF_STUB_OUTPUT=""; o=$(run --previous); j=$(json_of "$o")
 [ "$(verdict_of "$o")" = no-verdict ]        || fail "revdiff rc1 verdict"

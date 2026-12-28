@@ -231,6 +231,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 set -- "${rest[@]+"${rest[@]}"}"
+caller_dir="$PWD"
 ctx_resolve_repo
 
 # What the review is about, read off argv here because the probe answers before
@@ -871,6 +872,25 @@ fi
 review_items=""
 [[ -z "$review_annotations" || -n "$review_seeded" || -n "$review_reply" ]] || review_items=1
 
+# What a host titles the review with (DIFF-25d), so one waiting review can be told
+# from another without opening it. The project is the repo under review, except
+# that a batch is laid out in a scratch repo with no origin, where it is the repo
+# the batch was asked for from. A title that already says "Review of", or opens on
+# this project's own `<project>#<number>`, isn't said twice.
+review_host_label() {
+  local project subject="$review_title"
+  if [[ -n "$review_items" ]] && ! git remote get-url origin >/dev/null 2>&1; then
+    project=$(cd "$caller_dir" && anchor_repo_name 2>/dev/null)
+  else
+    project=$(anchor_repo_name 2>/dev/null)
+  fi
+  subject="${subject#Review of }"
+  if [[ -n "$project" && "$subject" == "$project"[#!]* ]]; then subject="${subject#"$project"}"; fi
+  subject="${project:+$project: }review${subject:+: $subject}"
+  printf '%s' "${subject//[[:cntrl:]]/ }"
+}
+review_label=$(review_host_label)
+
 # One adapter per mode. Within `diff`, the tool's own half lives in
 # review/tools/<tool>.sh, which that adapter sources.
 adapter="$(dirname "${BASH_SOURCE[0]}")/review/modes/${review_mode}.sh"
@@ -918,7 +938,7 @@ fi
 # adapter (sourced below) counts as a consumer — it runs in this same shell.
 export review_subject review_mode review_tool
 export diff_range diff_staged diff_paths files_left files_right files_name review_title review_details_json
-export message_file review_skill review_annotations review_seeded review_reply review_items review_untracked
+export review_label message_file review_skill review_annotations review_seeded review_reply review_items review_untracked
 export review_own_context
 
 # What the commit will carry, taken as the review opens. revdiff reads the

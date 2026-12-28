@@ -181,7 +181,7 @@ emit_review() {
     after+=" $(anchor_host_sq "$out_file") $(anchor_host_sq "${review_annotations:-}") $(anchor_host_sq "$choice_file") $(anchor_host_sq "$palette_file")"
     after+=" $(anchor_host_sq "$tally") $(anchor_host_sq "${review_items:+$review_preload}")"
   fi
-  anchor_host_run "$cmd" diff "" "$after" || rc=$?
+  anchor_host_run "$cmd" diff "" "$after" "${review_label:-}" || rc=$?
 
   # A tool's warnings reach stderr on a successful review too, so the capture is
   # replayed only where the run actually failed.

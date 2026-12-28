@@ -283,7 +283,8 @@ fi
 # records the argv it was handed, names the pane it opened, and runs what
 # follows `--` from another directory, the way the server does. ZELLIJ_STUB_FAIL
 # refuses the open, ZELLIJ_STUB_ABANDON opens a pane that never runs its
-# command and is gone when asked after, and ZELLIJ_STUB_OLD is a zellij from
+# command and is gone when asked after, ZELLIJ_STUB_ASYNC returns while the
+# command is still running, as zellij does, and ZELLIJ_STUB_OLD is a zellij from
 # before the actions the host needs.
 zjbin="$work/zjbin"; mkdir -p "$zjbin"
 cat > "$zjbin/zellij" <<'EOF'
@@ -292,6 +293,9 @@ case "$1 ${2:-}" in
   "action show-floating-panes")
     if [ "${3:-}" = --help ]; then [ -z "${ZELLIJ_STUB_OLD:-}" ]; exit; fi
     echo "$*" >> "$ZELLIJ_STUB_SHOWN"
+    exit 0 ;;
+  "action change-floating-pane-coordinates")
+    echo "$*" >> "$ZELLIJ_STUB_ARGV.pins"
     exit 0 ;;
   "action list-panes")
     case " $* " in
@@ -319,6 +323,7 @@ printf '%s\n' "${ZELLIJ_SESSION_NAME:-}" > "$ZELLIJ_STUB_ARGV.session"
 [ -z "${ZELLIJ_STUB_FAIL:-}" ] || { echo "error: no active session" >&2; exit 1; }
 while [ "$1" != -- ]; do shift; done; shift
 echo terminal_7
+[ -z "${ZELLIJ_STUB_ASYNC:-}" ] || { ( cd / && "$@" ) >/dev/null 2>&1 & exit 0; }
 [ -n "${ZELLIJ_STUB_ABANDON:-}" ] || ( cd / && "$@" >/dev/null )
 exit 0
 EOF
@@ -379,8 +384,34 @@ done
 ! grep -qx 'wsl.exe' "$work/zellij-argv" || fail "a zellij on this side was handed wsl.exe"
 ok "zellij: a floating pane beside the caller runs in the caller's directory and returns the status"
 
+# --- a click outside a floating pane hides it unless it is pinned, and a hidden
+# review looks finished while the session is still waiting on it (DIFF-25e)
+[ "$(grep -A1 -x -- '--pinned' "$work/zellij-argv" | tail -1)" = true ] || fail "the pane was not pinned"
+ok "zellij: the pane is pinned, so a click outside it leaves it on screen"
+
+# --- the frame's own button unpins the pane, which hides it, so the pin is set
+# again while the review runs, and the status still comes back
+rc=0; rm -f "$work/zellij-argv.pins"
+ZELLIJ_STUB_ASYNC=1 zellij_run 'sleep 2; ( exit 10 )' || rc=$?
+[ "$rc" -eq 10 ] || fail "a review kept pinned should return the command's status, got $rc"
+[ "$(sort -u "$work/zellij-argv.pins" 2>/dev/null)" = "action change-floating-pane-coordinates --pane-id terminal_7 --pinned true" ] \
+  || fail "the running review was not kept pinned: $(cat "$work/zellij-argv.pins" 2>/dev/null)"
+ok "zellij: a review unpinned while it runs is pinned again"
+
+# --- the label the dispatcher is given reaches the pane's name whole (DIFF-25d)
+label="widget: review: it's 6 new \"Issues\""
+( cd "$target" && PATH="$zjbin:$PATH" TMUX='' ANCHOR_HOST_RUNNER='' ZELLIJ=0 ZELLIJ_PANE_ID='' \
+    WSL_DISTRO_NAME='' WSLENV='' \
+    ZELLIJ_STUB_ARGV="$work/zellij-argv" ZELLIJ_STUB_SHOWN="$work/zellij-shown" \
+    bash -c "source '$here/../scripts/lib/review-host.sh'
+             anchor_host_run true diff '' '' \"\$1\"" _ "$label" ) || fail "a labelled review should run"
+[ "$(grep -A1 -x -- '--name' "$work/zellij-argv" | tail -1)" = "$label" ] \
+  || fail "the pane is not named for the review: $(tr '\n' ' ' < "$work/zellij-argv")"
+ok "zellij: the pane is named with the review's label"
+
 # --- a pane opened beside the caller does not raise a tab's hidden floating
 # panes, so the host raises them — on the review's tab, not the one in view
+zellij_run 'true' || fail "a review should run"
 [ "$(cat "$work/zellij-shown")" = "action show-floating-panes --tab-id 3" ] \
   || fail "the review's tab was not asked to show its floating panes: $(cat "$work/zellij-shown")"
 ok "zellij: the review's own tab shows its floating panes"

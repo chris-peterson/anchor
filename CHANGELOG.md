@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **A zellij review pane says what it's for.** Every review `anchor` opened in zellij was named `anchor review`, so with several sessions running you had to open a pane to find out which project it belonged to. The pane is now named for the project and what's under review, such as `anchor: review: 6 new Issues`.
+
+### Fixed
+
+- **Clicking outside a zellij review no longer hides it.** A click on the pane behind a review hid the review while it was still running, and the session went on waiting for it with nothing on screen to say so. The review now stays in view: the click moves the keyboard to the pane you clicked, and clicking the review moves it back. If you unpin the review with the `[+]` on its frame, it's pinned again within about a second.
+
 ## 2.4.0
 
 ### Changed

@@ -24,6 +24,8 @@
 #                          since the modes read that, not the status. A host
 #                          builds its script with `anchor_host_launch_script`,
 #                          which carries the caller's after-command with it.
+#                          `anchor_host_label` names the review, for a host that
+#                          can title what it opens.
 #
 # Hosts are ranked most direct first (`anchor_review_hosts`). One ranking serves
 # both modes; a host that serves only one says so itself, in its own
@@ -61,6 +63,11 @@ anchor_host_no_pane_reason() {
     printf 'the review pane could not be opened'
   fi
 }
+
+# What the open review is called, as `<project>: review: <subject>`: one line, set
+# by `anchor_host_run` from its caller's.
+# shellcheck disable=SC2034  # read by the hosts
+anchor_host_label=""
 
 # Where the hosts are listed for a user, named by every no-host message rather
 # than a list of its own that drifts from the set.
@@ -125,7 +132,8 @@ anchor_host_probe_seconds=15
 
 # Block until the command reports its status, then return it. For a host that
 # does not block on the command itself and can be asked whether it is still on
-# screen: $2 is a predicate taking $3.
+# screen: $2 is a predicate taking $3. $4, where given, is a command run on $3
+# every second of the wait, for a host that has to keep its pane in view.
 #
 # There is no time cap. The person on the other end is reading and typing, and a
 # cap generous enough never to interrupt them is also too long to be a useful
@@ -143,9 +151,10 @@ anchor_host_probe_seconds=15
 # probe happens to land on comes back as `pane-closed` with its verdict sitting
 # unread in the file.
 anchor_host_await() {
-  local sentinel="$1" alive="$2" arg="$3" ticks=0
+  local sentinel="$1" alive="$2" arg="$3" each="${4:-}" ticks=0
   while [[ ! -s "$sentinel" ]]; do
     sleep 1
+    [[ -z "$each" ]] || "$each" "$arg" >/dev/null 2>&1 || true
     ticks=$((ticks + 1))
     if [[ $((ticks % anchor_host_probe_seconds)) -eq 0 ]] && ! "$alive" "$arg"; then
       if [[ ! -s "$sentinel" ]]; then
@@ -253,11 +262,14 @@ anchor_host_runner_run() {
 
 # Run the `sh` command string $1 in the best host for a $2-mode review of an
 # editor $3, and return the command's own status. $4 is an after-command for
-# the launch script to run in the same pane (see `anchor_host_launch_script`).
+# the launch script to run in the same pane (see `anchor_host_launch_script`),
+# and $5 the label a host titles the review with.
 anchor_host_run() {
   local cmd="$1" mode="${2:-diff}" editor="${3:-}" rc=0
   anchor_host_open_failure=""
   anchor_host_after="${4:-}"
+  # shellcheck disable=SC2034  # read by the hosts
+  anchor_host_label="${5:-}"
 
   if [[ -n "${ANCHOR_HOST_RUNNER:-}" ]]; then
     anchor_host_runner_run "$cmd" || rc=$?

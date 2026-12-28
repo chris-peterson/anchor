@@ -9,6 +9,13 @@
 # arrives after they have moved to another tab stays with the session that
 # asked for it.
 #
+# The pane is pinned. A click on the pane under a floating one, or the key that
+# toggles floating panes, hides every floating pane that isn't, and a hidden
+# review is still running: nothing on screen says so, and the session waits on a
+# review the user can't see. A pinned pane stays drawn, and a click on it gives
+# it the keyboard back. Its frame carries a button that unpins it, so the pin is
+# set again for as long as the review runs (`zellij_pane_pin`).
+#
 # `zellij run` is left unblocked. Its blocking forms return the command's status
 # for a command that ran and an error status for a pane that never opened, and
 # the two share numbers; unblocked, it prints the pane's id or fails, which is
@@ -82,6 +89,13 @@ zellij_pane_show() {
   done
   [[ -n "$tab" ]] || return 0
   zellij_cli action show-floating-panes --tab-id "$tab" >/dev/null 2>&1 || true
+}
+
+# Pin the pane $1, which brings it back where unpinning it hid it. zellij doesn't
+# report whether a pane is pinned, so this is set rather than checked: on a pinned
+# pane it changes nothing, and it never moves the keyboard or the pane.
+zellij_pane_pin() {
+  zellij_cli action change-floating-pane-coordinates --pane-id "$1" --pinned true </dev/null
 }
 
 # The names of the running sessions, one a line. An exited session is listed
@@ -187,8 +201,8 @@ review_host_run() {
 
   # The paths reach the script as argv, so neither has to survive a round of
   # quoting in a shell of the pane's own.
-  pane=$(zellij_cli run --floating --near-current-pane --close-on-exit \
-    --name 'anchor review' --width 90% --height 90% -x 5% -y 5% \
+  pane=$(zellij_cli run --floating --pinned true --near-current-pane --close-on-exit \
+    --name "${anchor_host_label:-anchor review}" --width 90% --height 90% -x 5% -y 5% \
     -- ${run[@]+"${run[@]}"} "$launch" "$sentinel" 2>&1 </dev/null) || pane="error: $pane"
   if [[ ! "$pane" =~ ^terminal_[0-9]+$ ]]; then
     echo "review-diff.sh: could not open a zellij pane: ${pane:-zellij named no pane}" >&2
@@ -197,7 +211,7 @@ review_host_run() {
   fi
   zellij_pane_show "$pane"
 
-  rc=$(anchor_host_await "$sentinel" zellij_pane_alive "$pane") || rc=$?
+  rc=$(anchor_host_await "$sentinel" zellij_pane_alive "$pane" zellij_pane_pin) || rc=$?
   rm -f "$sentinel" "$launch"
   return "$rc"
 }

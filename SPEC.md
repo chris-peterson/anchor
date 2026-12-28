@@ -1843,6 +1843,21 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   taking the screen; it is attempted rather than required, so a mark the
   terminal refuses leaves the review to run, and the system clears it itself
   rather than relying on hooks the user may not have installed.
+- **[DIFF-25d]** The system shall hand the host a one-line label for the review,
+  `<project>: review: <subject>`, and a zellij pane shall take it as its name.
+  The project is the repo under review, or, for a batch laid out in a scratch
+  repo, the repo the batch was asked for from. The subject is the review's
+  title, without a leading `Review of` or this project's own name before a
+  `#<number>` or `!<number>`. A user running several sessions can have several
+  reviews waiting, and a name they share says neither which project one belongs
+  to nor what it asks them to read.
+- **[DIFF-25e]** Where a click outside the review can hide it while it is still
+  running, as in zellij, the system shall open it so that it stays on screen, and
+  shall bring it back where the host's own controls let the user undo that, as
+  unpinning a zellij pane does. A review hidden that way looks closed to the user
+  while the session goes on waiting for it, and neither side says so. The click
+  still moves the keyboard to the pane it landed on, since the user may want to
+  type to the session while a review is open.
 - **[DIFF-26]** The system shall run the command it opens in a split in the
   directory and the environment it resolved that command against — at least the
   working directory, the executable search path, the locale, and the editor a

@@ -328,7 +328,7 @@ editor_launch() {
   # editor starts above it so the status line carries both.
   local wdir="${file%/*}"
   [[ "${file##*/}" != COMMIT_EDITMSG ]] || wdir="${wdir%/*}"
-  anchor_host_run "$ed $(editor_open_args "$ed" "$wdir")$(anchor_host_sq "$file")" edit "$ed" || rc=$?
+  anchor_host_run "$ed $(editor_open_args "$ed" "$wdir")$(anchor_host_sq "$file")" edit "$ed" "" "${review_label:-}" || rc=$?
   return "$rc"
 }
 
