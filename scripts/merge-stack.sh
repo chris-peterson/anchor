@@ -98,7 +98,7 @@
 
 set -euo pipefail
 
-here="$(dirname "${BASH_SOURCE[0]}")"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/resolve-context.sh
 source "$here/lib/resolve-context.sh"
 # shellcheck source=lib/forge-cli.sh

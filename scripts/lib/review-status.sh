@@ -98,11 +98,13 @@
 
 REVIEW_STATUS_MARK="anchor:review-status"
 
-# The version of anchor writing a record, from the plugin's own manifest.
+# The plugin's own manifest. Resolved once, as sourced: the caller may have moved
+# into another repo by the time a function here runs.
+review_status_manifest="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.claude-plugin/plugin.json"
+
+# The version of anchor writing a record.
 review_status_version() {
-  local manifest
-  manifest="$(dirname "${BASH_SOURCE[0]}")/../../.claude-plugin/plugin.json"
-  jq -r '.version // "unknown"' "$manifest" 2>/dev/null || echo unknown
+  jq -r '.version // "unknown"' "$review_status_manifest" 2>/dev/null || echo unknown
 }
 
 # One "<sha> <patch-id>" line per commit, oldest first. A commit with no diff has

@@ -62,12 +62,13 @@
 
 set -euo pipefail
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/resolve-context.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+source "$here/lib/resolve-context.sh"
 # shellcheck source=lib/forge-cli.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
+source "$here/lib/forge-cli.sh"
 # shellcheck source=lib/forge-url.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
+source "$here/lib/forge-url.sh"
 
 CTX_REPO=""
 forge=""
@@ -218,7 +219,7 @@ echo "DEPENDENCY_ENFORCED=$enforced"
 
 # One announcement for the CR, after its links landed, however many did.
 if [[ "$linked" -gt 0 ]]; then
-  "$(dirname "${BASH_SOURCE[0]}")/announce.sh" cr.updated "uri=$cr_url" "title=$cr_title"
+  "$here/announce.sh" cr.updated "uri=$cr_url" "title=$cr_title"
 fi
 
 [[ "$failed" -eq 0 ]] || exit 70

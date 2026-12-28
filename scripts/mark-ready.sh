@@ -56,14 +56,15 @@
 
 set -euo pipefail
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/resolve-context.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+source "$here/lib/resolve-context.sh"
 # shellcheck source=lib/forge-cli.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
+source "$here/lib/forge-cli.sh"
 # shellcheck source=lib/backup.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/backup.sh"
+source "$here/lib/backup.sh"
 # shellcheck source=lib/forge-url.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
+source "$here/lib/forge-url.sh"
 
 CTX_REPO=""
 forge=""
@@ -189,4 +190,4 @@ echo "CR_READY=ok"
 
 # The announcement follows the mutation, so a subscriber only ever hears about a
 # flag that is actually clear.
-"$(dirname "${BASH_SOURCE[0]}")/announce.sh" cr.ready "uri=$cr_url"
+"$here/announce.sh" cr.ready "uri=$cr_url"

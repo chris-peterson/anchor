@@ -81,14 +81,15 @@
 
 set -euo pipefail
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/resolve-context.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+source "$here/lib/resolve-context.sh"
 # shellcheck source=lib/stage-paths.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/stage-paths.sh"
+source "$here/lib/stage-paths.sh"
 # shellcheck source=lib/tmpfile.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/tmpfile.sh"
+source "$here/lib/tmpfile.sh"
 # shellcheck source=lib/forge-url.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
+source "$here/lib/forge-url.sh"
 
 CTX_REPO=""
 mode=""
@@ -183,7 +184,7 @@ if [[ "$mode" != "push-existing" ]]; then
   # The squash gate was read at the start of the flow, and a CR can be marked
   # ready while its review is open. Read it again where the rewrite happens.
   if [[ "$mode" == "amend" ]]; then
-    gate=$(bash "$(dirname "${BASH_SOURCE[0]}")/squash-check.sh")
+    gate=$(bash "$here/squash-check.sh")
     if ! grep -qx 'SQUASH=allowed' <<<"$gate" \
        && ! { [[ ${#paths[@]} -eq 0 ]] && grep -qx 'ALLOW_MESSAGE_AMEND=1' <<<"$gate"; }; then
       echo "commit.sh: HEAD can no longer be amended (it is out for review, pushed to the default branch, or not yours); nothing was committed. Land the change as a new commit." >&2
@@ -279,7 +280,7 @@ echo "PUSHED=ok"
 #
 # The URI carries the project as well as the sha, which is why no separate repo
 # field is needed; it is empty where `origin` is not a forge anchor can address.
-"$(dirname "${BASH_SOURCE[0]}")/announce.sh" commit.pushed \
+"$here/announce.sh" commit.pushed \
   "uri=$(anchor_commit_web_url "$commit_sha")" \
   "sha=$commit_sha" \
   "branch=$branch"

@@ -9,6 +9,11 @@
 # Under the git dir rather than a temp dir, so the copy outlives the session
 # that wrote it; the common dir, so every worktree of a repo keeps one set.
 # Returns 1 outside a git repo, where there is nowhere durable to put it.
+
+# Resolved once, as sourced: the caller may have moved into another repo by the
+# time a function here runs.
+anchor_backup_scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 anchor_backup_path() {
   local common dir
   common=$(git rev-parse --git-common-dir 2>/dev/null) || return 1
@@ -25,7 +30,7 @@ anchor_backup_path() {
 # nothing, so the caller has no path to report.
 anchor_backup_cr() {
   local out
-  if ! out=$(bash "$(dirname "${BASH_SOURCE[0]}")/../forge-backup.sh" --kind cr --id "$1" --expect-url "$2" 2>&1); then
+  if ! out=$(bash "$anchor_backup_scripts/forge-backup.sh" --kind cr --id "$1" --expect-url "$2" 2>&1); then
     grep -v '^RESOLVED_VIA=' <<<"$out" | sed 's/^BACKUP_ERROR=//'
     return 1
   fi

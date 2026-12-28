@@ -111,6 +111,11 @@ behavior, not an independent authority — review them against the source.
   only when the working directory's repo has that target as its `origin`, and
   shall skip a configured forge host it is not authenticated to. Where no host
   could be queried at all, it shall report that rather than that nothing matched.
+- **[TARGET-12]** A helper shall reach the scripts and libraries it runs however
+  it was invoked itself, by an absolute or a relative path. `--repo` moves it into
+  the target repo, where a path relative to the invocation names nothing, and a
+  helper that loses one partway has already done the work before it: a commit
+  pushed, a CR merged.
 
 ### COMMIT — Commit
 

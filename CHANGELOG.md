@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **`anchor`'s scripts work with `--repo` when you run them by a relative path.** Running one yourself from a checkout, such as `bash scripts/review-diff.sh --repo <path>`, made it look for its own helper scripts in the other repo, so it failed or skipped a step. The skills were never affected.
+
 ## 2.4.1
 
 ### Changed

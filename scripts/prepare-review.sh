@@ -187,24 +187,25 @@
 
 set -euo pipefail
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/resolve-context.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+source "$here/lib/resolve-context.sh"
 # shellcheck source=lib/forge-cli.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-cli.sh"
+source "$here/lib/forge-cli.sh"
 # shellcheck source=lib/tmpfile.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/tmpfile.sh"
+source "$here/lib/tmpfile.sh"
 # shellcheck source=lib/anchor-config.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/anchor-config.sh"
+source "$here/lib/anchor-config.sh"
 # shellcheck source=lib/review-status.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/review-status.sh"
+source "$here/lib/review-status.sh"
 # shellcheck source=lib/forge-url.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
+source "$here/lib/forge-url.sh"
 # shellcheck source=lib/backup.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/backup.sh"
+source "$here/lib/backup.sh"
 # shellcheck source=lib/attachments.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/attachments.sh"
+source "$here/lib/attachments.sh"
 # shellcheck source=lib/stack.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/stack.sh"
+source "$here/lib/stack.sh"
 
 will_open=1
 do_open=0
@@ -474,7 +475,7 @@ if [[ "$do_open" -eq 1 ]]; then
   # A run announces `cr.created` or `cr.updated`, never both: setting up a CR
   # this run just opened is not an update to it. That is why the skill's
   # `cr.updated` step reads `CR_CREATED` before firing.
-  "$(dirname "${BASH_SOURCE[0]}")/announce.sh" cr.created \
+  "$here/announce.sh" cr.created \
     "uri=$cr_url" "title=$open_title"
   exit 0
 fi

@@ -169,24 +169,25 @@ set -euo pipefail
 #         drawn (scripts/review/hosts/); empty when nowhere can. The manifest
 #         names it, since a split of the session's pane doesn't take the eye the
 #         way a popup or an overlay over it does.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/resolve-context.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/resolve-context.sh"
+source "$here/lib/resolve-context.sh"
 # shellcheck source=lib/forge-url.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/forge-url.sh"
+source "$here/lib/forge-url.sh"
 # shellcheck source=lib/review-editor.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/review-editor.sh"
+source "$here/lib/review-editor.sh"
 # shellcheck source=lib/review-host.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/review-host.sh"
+source "$here/lib/review-host.sh"
 # shellcheck source=lib/stage-paths.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/stage-paths.sh"
+source "$here/lib/stage-paths.sh"
 # shellcheck source=lib/size-stack.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/size-stack.sh"
+source "$here/lib/size-stack.sh"
 # shellcheck source=lib/tmpfile.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/tmpfile.sh"
+source "$here/lib/tmpfile.sh"
 # shellcheck source=lib/item-review.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/item-review.sh"
+source "$here/lib/item-review.sh"
 # shellcheck source=lib/change-notes.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/change-notes.sh"
+source "$here/lib/change-notes.sh"
 CTX_REPO=""
 review_skill=""
 mode_override=""
@@ -420,7 +421,7 @@ tool_preloads() {
   [[ "$resolved_mode" == diff && -n "$resolved_tool" ]] || { echo 0; return; }
   (
     # shellcheck source=review/modes/diff.sh
-    source "$(dirname "${BASH_SOURCE[0]}")/review/modes/diff.sh"
+    source "$here/review/modes/diff.sh"
     f=$(diff_tool_file "$resolved_tool")
     [[ -n "$f" ]] || { echo 0; exit 0; }
     # shellcheck source=/dev/null
@@ -434,7 +435,7 @@ tool_preloads() {
 tool_unusable() {
   (
     # shellcheck source=review/modes/diff.sh
-    source "$(dirname "${BASH_SOURCE[0]}")/review/modes/diff.sh"
+    source "$here/review/modes/diff.sh"
     f=$(diff_tool_file "$resolved_tool")
     [[ -n "$f" ]] || exit 0
     # shellcheck source=/dev/null
@@ -491,7 +492,7 @@ if [[ "$probe_only" == "1" ]]; then
     # because the launch runs in the background, where nothing it prints is seen
     # until it is over. A subscriber marks the session before the next tool call
     # opens the review.
-    bash "$(dirname "${BASH_SOURCE[0]}")/announce.sh" attention.requested \
+    bash "$here/announce.sh" attention.requested \
       "target=$(review_span_target "$@")" "skill=${review_skill}" || true
   else
     # A mode that is selected but cannot open is as unavailable as an absent
@@ -518,7 +519,7 @@ fi
 # signal skips the EXIT trap unless it is trapped too.
 # An EXIT trap's own status replaces the script's, so this one can't fail.
 announce_review_released() {
-  bash "$(dirname "${BASH_SOURCE[0]}")/announce.sh" attention.released || true
+  bash "$here/announce.sh" attention.released || true
 }
 trap announce_review_released EXIT
 trap 'exit 129' HUP
@@ -893,7 +894,7 @@ review_label=$(review_host_label)
 
 # One adapter per mode. Within `diff`, the tool's own half lives in
 # review/tools/<tool>.sh, which that adapter sources.
-adapter="$(dirname "${BASH_SOURCE[0]}")/review/modes/${review_mode}.sh"
+adapter="$here/review/modes/${review_mode}.sh"
 if [[ ! -r "$adapter" ]]; then
   echo "review-diff.sh: unknown review mode '$review_mode' (no adapter at $adapter)." >&2
   exit 64
