@@ -120,6 +120,8 @@ set -euo pipefail
 #   --own-context <slug>  the caller wrote the review's `(context).md` itself
 #     (a review round's read pass), so the tool's header doesn't replace it.
 #     <slug> names the caller. A review of items owns its context file too.
+#     REVIEW_RETURNED=<path> holds the notes the reviewer left, as it does for
+#     --annotations; with none preloaded, every one is the reviewer's.
 #   --untracked  show untracked files in the tree too (a working-tree review
 #     only), so a file the review writes for the reviewer to edit is in front of
 #     them. Refused the same way by a tool that can't show one.

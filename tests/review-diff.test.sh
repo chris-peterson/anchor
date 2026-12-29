@@ -425,6 +425,21 @@ rm -f "$repo/(context).md"
 unset REVDIFF_STUB_CHOOSE; REVDIFF_STUB_OUTPUT=""
 ok "revdiff: --own-context keeps the caller's context file and lists (hints).md beside it, and one key hides them all"
 
+# DIFF-53: a review whose caller wrote the context file and preloaded no notes
+# returns the reviewer's in a file too, the choice left out, and an empty set
+# where they left none.
+(cd "$repo" && anchor_review_box "done, nothing to add" "done, stop") > "$repo/(context).md"
+o=$(REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## a.txt:2 (+)\nrename this' REVDIFF_STUB_CHOOSE="" run --previous --own-context review-read)
+returned=$(sed -n 's/^REVIEW_RETURNED=//p' <<<"$o")
+[ -f "$returned" ] || fail "--own-context returns the notes in a file: $o"
+[ "$(jq -c 'map([.file, .startLine, .body])' "$returned")" = '[["a.txt",2,"rename this"]]' ] || fail "the file holds the reviewer's note: $(cat "$returned")"
+o=$(REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT="" REVDIFF_STUB_CHOOSE=accept run --previous --own-context review-read)
+returned=$(sed -n 's/^REVIEW_RETURNED=//p' <<<"$o")
+[ "$(jq -c . "$returned")" = '[]' ] || fail "nothing to add returns an empty set, not the choice: $o"
+rm -f "$repo/(context).md"
+! grep -q '^REVIEW_RETURNED=' <<<"$(REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT="" run --previous)" || fail "a review with no notes file of its caller's reports none"
+ok "revdiff: --own-context lands the reviewer's notes in REVIEW_RETURNED"
+
 # removed-side marker (-)
 md=$'## a.txt:2 (-)\nthis deletion looks wrong'
 export REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT="$md"; o=$(run --previous); j=$(json_of "$o")

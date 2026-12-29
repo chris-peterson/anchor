@@ -2265,6 +2265,11 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   keys, and Review box as any other (DIFF-36, DIFF-40, DIFF-42). A single drafted
   description, issue body, or release notes is what the reviewer sends out under
   their name, so it needs what approving does stated as much as a changeset does.
+- **[DIFF-53]** Where a caller preloads notes into a review or writes its context
+  file, the system shall save the notes the reviewer left to a file and report
+  its path, whether or not any note was preloaded, leaving out the note that
+  chose the verdict. A review round reads each pass from that file, and treats a
+  pass that reports none as one that never ran.
 
 ### CONFIG — Configuration
 
