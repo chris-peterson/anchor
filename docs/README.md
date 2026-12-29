@@ -152,7 +152,7 @@ Requirement: RULE-02 in [SPEC](/spec).
 | [`/anchor:merge`](/skills/merge) | Check the merge gates, wait on the pipeline, then land the CR and clean up |
 | [`/anchor:release`](/skills/release) | Work out what's shipping, recommend a version, draft the notes, publish |
 | [`/anchor:backlog`](/skills/backlog) | Rank your issues with work already in flight first, and flag stale ones |
-| [`/anchor:issue`](/skills/issue) | File a new forge issue that leads with why the work is needed |
+| [`/anchor:issue`](/skills/issue) | File a new forge issue or epic that leads with why the work is needed |
 | [`/anchor:pipeline`](/skills/pipeline) | Report a commit's forge pipeline state, or watch until it settles |
 
 Standing guidance the plugin injects on its own, and the wiring behind it:

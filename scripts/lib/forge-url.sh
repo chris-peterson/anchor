@@ -43,14 +43,17 @@ anchor_forge_of_origin() {
   esac
 }
 
-# The signed-in user's login on <forge>. On failure it prints the CLI's output
-# instead and returns 1, so a caller can hand that text to its own error report.
+# The signed-in user's login on <forge>, asked of [host] where the caller is
+# working on a GitLab project other than the checkout's: with none, glab asks the
+# host `origin` names, or gitlab.com where that isn't a GitLab. On failure it
+# prints the CLI's output instead and returns 1, so a caller can hand that text
+# to its own error report.
 anchor_forge_self() {
   local out
   case "$1" in
     github) out=$(anchor_forge gh api user) || { printf '%s\n' "$out"; return 1; }
             jq -r '.login // empty' <<<"$out" ;;
-    gitlab) out=$(anchor_forge glab api user) || { printf '%s\n' "$out"; return 1; }
+    gitlab) out=$(anchor_forge glab api ${2:+--hostname "$2"} user) || { printf '%s\n' "$out"; return 1; }
             jq -r '.username // empty' <<<"$out" ;;
     *)      printf 'origin is neither GitHub nor GitLab\n'; return 1 ;;
   esac

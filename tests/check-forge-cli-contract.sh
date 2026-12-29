@@ -40,6 +40,7 @@ root="$here/.."
 # A merged PR, its branch, and a closed issue in anchor itself.
 GH_REPO="${ANCHOR_CONTRACT_GH_REPO:-chris-peterson/anchor}"
 GH_PR="${ANCHOR_CONTRACT_GH_PR:-236}"
+GH_ISSUE="${ANCHOR_CONTRACT_GH_ISSUE:-179}"
 GH_BRANCH="${ANCHOR_CONTRACT_GH_BRANCH:-review-pane-rich-label-tab}"
 GH_TAG="${ANCHOR_CONTRACT_GH_TAG:-v2.3.1}"
 # Most of what anchor reads is an open CR, and a CLI may answer one differently
@@ -47,8 +48,10 @@ GH_TAG="${ANCHOR_CONTRACT_GH_TAG:-v2.3.1}"
 # project always has open CRs, so the most recent one is the open fixture.
 GH_OPEN_REPO="${ANCHOR_CONTRACT_GH_OPEN_REPO:-cli/cli}"
 # glab's own project on gitlab.com: a merged MR anyone can read, and its open ones.
+# An epic is a group's, so GL_EPIC is <group>&<iid>.
 GL_HOST="${ANCHOR_CONTRACT_GL_HOST:-gitlab.com}"
 GL_PROJECT="${ANCHOR_CONTRACT_GL_PROJECT:-gitlab-org/cli}"
+GL_EPIC="${ANCHOR_CONTRACT_GL_EPIC:-gitlab-org&1}"
 GL_MR="${ANCHOR_CONTRACT_GL_MR:-4798}"
 GL_BRANCH="${ANCHOR_CONTRACT_GL_BRANCH:-renovate/gitlab.com-gitlab-org-protos-gen-go-gitlab-autoflow-0.x}"
 
@@ -199,7 +202,12 @@ github() {
   json   "gh pr list (stack)"            'type == "array"'                        gh pr list --state open --limit 100 --json headRefName,headRefOid,number,url,baseRefName,isDraft,author
   json   "gh pr list (backlog)"          'type == "array" and length > 0 and (.[0] | has("closingIssuesReferences") and has("updatedAt"))' \
                                                                                   gh pr list --state merged --limit 5 --json number,title,url,body,headRefName,headRefOid,isDraft,author,updatedAt,closingIssuesReferences
-  json   "gh issue list (backlog)"       'type == "array"'                        gh issue list --state all --limit 5 --json number,title,url,state,updatedAt,milestone,assignees,body
+  json   "gh issue list (backlog)"       'type == "array"'                        gh issue list --state all --limit 5 --json number,title,url,state,updatedAt,milestone,assignees,body,issueType,parent,subIssuesSummary
+  json   "gh issue view (issue)"         '.title and has("body") and has("labels") and has("milestone") and has("issueType")' \
+                                                                                  gh issue view "$GH_ISSUE" --json title,body,labels,milestone,issueType
+  # shellcheck disable=SC2016  # $owner and $name are GraphQL variables
+  json   "gh api graphql issueTypes (issue)" '.data.repository | has("issueTypes")' \
+                                                                                  gh api graphql -F "owner=${GH_REPO%%/*}" -F "name=${GH_REPO#*/}" -f query='query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issueTypes(first:50){nodes{name}}}}'
   json   "gh repo view (merge-gates)"    'has("mergeCommitAllowed") and has("squashMergeAllowed") and has("rebaseMergeAllowed")' \
                                                                                   gh repo view --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed
   json   "gh repo view (prepare-review)" 'has("deleteBranchOnMerge")'             gh repo view --json deleteBranchOnMerge
@@ -218,7 +226,7 @@ github() {
   flags gh pr merge    -- --delete-branch --match-head-commit --squash --merge --rebase
   flags gh pr ready    -- --undo
   flags gh pr comment  -- --body-file
-  flags gh issue create -- --title --body-file --assignee --label --milestone
+  flags gh issue create -- --title --body-file --assignee --label --milestone --type --parent
   flags gh issue edit  -- --title --body-file
   flags gh release create -- --title --notes-file --target
   flags gh workflow run -- --ref -f
@@ -265,6 +273,10 @@ gitlab() {
                                                                                   glab mr list --output json --per-page 100
   json "glab mr list --merged (backlog)" 'type == "array" and length > 0'         glab mr list --merged --output json --per-page 5
   json "glab issue list (backlog)"       'type == "array"'                        glab issue list --output json --per-page 5
+  json "glab api groups/<group>/epics/<iid> (issue)" '.iid and .title and has("description") and (.labels | type == "array") and .web_url' \
+                                                                                  glab api "groups/$(jq -rn --arg g "${GL_EPIC%&*}" '$g | @uri')/epics/${GL_EPIC##*&}"
+  json "glab api graphql epics (backlog)" '(has("errors") | not) and (.data.group.workItems.nodes[0] | .iid and .webUrl and .state and .updatedAt and .namespace.fullPath and ([.widgets[] | keys[]] | contains(["dueDate", "milestone", "rolledUpCountsByType"])))' \
+                                                                                  glab api graphql -f query="{ group(fullPath: \"${GL_EPIC%&*}\") { workItems(types: [EPIC], state: all, includeAncestors: true, first: 1, iids: [\"${GL_EPIC##*&}\"]) { nodes { iid webUrl state updatedAt namespace { fullPath } widgets(onlyTypes: [START_AND_DUE_DATE, MILESTONE, HIERARCHY]) { ... on WorkItemWidgetStartAndDueDate { dueDate } ... on WorkItemWidgetMilestone { milestone { dueDate } } ... on WorkItemWidgetHierarchy { rolledUpCountsByType { countsByState { all closed } } } } } } } }"
   json "glab api merge_requests/<iid>"   '.iid and .diff_refs.head_sha and .id'   glab api "projects/:fullpath/merge_requests/$GL_MR"
   json "glab api approvals"              'has("approved_by")'                     glab api "projects/:fullpath/merge_requests/$GL_MR/approvals"
   json "glab api --paginate commits"     'type == "array" and length > 0'         glab api --paginate "projects/:fullpath/merge_requests/$GL_MR/commits?per_page=100"

@@ -1380,6 +1380,14 @@ Working the backlog it lands in is the `backlog` skill's half, in BACKLOG below.
   draft it presents for approval. Anyone who can see a project can file an
   issue in it; a create that carries an assignee the forge refuses is reported
   as failed after the issue already exists.
+- **[ISSUES-17]** Where the item being written is an epic, the system shall draft,
+  review, back up, and write it as ISSUES-01..15 have it do for an issue, and
+  shall call it an epic wherever the user reads its name, the reviewed file's
+  included (DIFF-43). On GitLab the epic is its group's: the system shall read
+  and write it there, take its labels from the group's set, and leave its
+  milestone and assignees as they are. On GitHub an epic is an
+  issue whose type is `Epic`, and where the repository defines no such type the
+  system shall ask before filing a plain issue in its place.
 
 ### BACKLOG — Backlog
 
@@ -1443,6 +1451,15 @@ ranking it, recommending a next step, and flagging stale issues.
 - **[BACKLOG-12]** The system shall report what the survey found and nothing
   about what it did not find: where no issue is stale, or a search for an ask
   the repo already satisfies finds none, the system shall say nothing about it.
+- **[BACKLOG-13]** The system shall list epics apart from the ranked issues: those
+  the scope matches, and those a listed issue belongs to whoever they are assigned
+  to, each with how many of the items under it are closed, its due date, and the
+  listed issues it holds. On GitLab the scope is the project's group and the
+  groups above it; on GitHub an epic is an issue whose type is `Epic`. An epic is
+  worked through its issues, so the system shall neither rank it among them nor
+  recommend it as the next step. It shall flag as stale an open epic whose items
+  are all closed, or whose due date has passed. Where the epics can't be read, the
+  system shall say so and still present the issues.
 
 ### CI — Pipeline
 
@@ -2218,7 +2235,8 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   else the repo and branch, then the artifact the invoking skill drafts:
   `<ref>.description.md`, `<repo>@<branch>.release-notes.md`; an issue goes by
   its repo, never the branch it was asked from, and one with no prior version
-  is a `new-issue`: `<repo>.new-issue.md`, `<repo>#<number>.issue.md`), the
+  is a `new-issue`: `<repo>.new-issue.md`, `<repo>#<number>.issue.md`; an epic
+  likewise: `<group>.new-epic.md`, `<group>&<iid>.epic.md`), the
   right side's name where neither is known, and the repository removed when the review
   closes. The right side is a temp file, and its random name says nothing about
   which issue or CR the reviewer is editing, nor that it is a description
@@ -2439,7 +2457,7 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[FORGE-12]** When a CR description is drafted or updated, the system shall
   re-derive every checkbox state from evidence and shall not carry over the state
   a box holds in the template or in the CR's existing description.
-- **[FORGE-13]** Before the system edits an existing CR, issue, or milestone on
+- **[FORGE-13]** Before the system edits an existing CR, issue, epic, or milestone on
   the forge, it shall save the item as the forge holds it to a file under the
   repository's git directory, confirm the item is the one presented for
   approval, or, for an edit made without one (the Review status section,

@@ -102,6 +102,31 @@ bash "$backup_sh" --repo "$repo_gh" --kind issue --id 9 --project acme/widget --
 grep -qF 'gh issue view 9 -R acme/widget' "$CALL_LOG" || fail "github --project should pass -R: $(cat "$CALL_LOG")"
 ok "--project backs up an item in another project"
 
+# --- An epic: its group's on GitLab, an issue on GitHub ----------------------------
+: > "$CALL_LOG"
+fixture 'groups/grp%2Fsub/epics/1' '{"iid":1,"title":"An epic","description":"epic text","web_url":"https://gitlab.com/groups/grp/sub/-/epics/1"}'
+# A group isn't origin's, so an epic is reachable from a GitHub checkout too.
+for r in "$repo" "$repo_gh"; do
+  out=$(bash "$backup_sh" --repo "$r" --kind epic --id 1 --group grp/sub --expect-url https://gitlab.com/groups/grp/sub/-/epics/1)
+  [[ "$(key "$out" BACKUP_SAVED)" == 1 ]] || fail "gitlab epic: not saved from $r: $out"
+  jq -e '.description == "epic text"' "$(newest "$r" grp-sub-epic-1)" >/dev/null || fail "gitlab epic: the file names its group and holds the epic"
+done
+out=$(bash "$backup_sh" --repo "$repo" --kind epic --id 1 --group grp/sub --expect-url https://gitlab.com/groups/grp/sub/-/work_items/1) || true
+[[ "$(key "$out" BACKUP_SAVED)" == 1 ]] || fail "gitlab epic: its work item address is the same epic: $out"
+status=0
+bash "$backup_sh" --repo "$repo" --kind epic --id 1 --group grp/sub --expect-url https://gitlab.com/groups/grp/sub/-/work_items/2 >/dev/null || status=$?
+[[ "$status" -eq 1 ]] || fail "gitlab epic: another epic's address should refuse, got $status"
+out=$(bash "$backup_sh" --repo "$repo_gh" --kind epic --id 12 --expect-url https://github.com/example/gh-repo/issues/12)
+[[ "$(key "$out" BACKUP_SAVED)" == 1 ]] || fail "github epic: not saved: $out"
+grep -q '^gh issue view 12 --json' "$CALL_LOG" || fail "a GitHub epic is read as the issue it is: $(cat "$CALL_LOG")"
+status=0
+bash "$backup_sh" --repo "$repo" --kind epic --id 1 --expect-url x >/dev/null 2>&1 || status=$?
+[[ "$status" -eq 64 ]] || fail "a GitLab epic with no group is a usage error, got $status"
+status=0
+bash "$backup_sh" --repo "$repo" --kind issue --id 1 --group grp --expect-url x >/dev/null 2>&1 || status=$?
+[[ "$status" -eq 64 ]] || fail "--group on an issue is a usage error, got $status"
+ok "an epic is saved from its group on GitLab, and as an issue on GitHub"
+
 # --- The wrong item is a stop, and names the copy --------------------------------
 status=0
 out=$(bash "$backup_sh" --repo "$repo" --kind issue --id 12 --expect-url https://gitlab.com/example/gl-repo/-/issues/13) || status=$?

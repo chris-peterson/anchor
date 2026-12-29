@@ -22,12 +22,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/editor-flags.sh"
 # The artifact the invoking skill's review carries, by its editedFields target;
 # empty for a skill that names none. An issue's draft is the whole issue, its
 # title, labels, and milestone over the body (scripts/issue-draft.sh), so it
-# goes by `issue` rather than by its body.
+# goes by `issue` rather than by its body, or by `epic` where the caller says
+# that is what the skill is editing (--artifact).
 anchor_artifact_target() {
   case "${review_skill:-}" in
     commit)         printf 'commit-message' ;;
     prepare-review) printf 'description' ;;
-    issue)          printf 'issue' ;;
+    issue)          printf '%s' "${review_artifact:-issue}" ;;
     release)        printf 'release-notes' ;;
   esac
 }
@@ -38,7 +39,8 @@ anchor_artifact_target() {
 # reviewed object's reference when the caller passed one (`--name`), else the
 # repo and the branch it was asked from. An issue isn't the branch's, so it
 # goes by the repo alone, and one with no prior version is a `new-issue`
-# (`beacon.new-issue.md`, `beacon#12.issue.md`). Empty when neither part is
+# (`beacon.new-issue.md`, `beacon#12.issue.md`). An epic is named the same way
+# (`platform.new-epic.md`, `platform&1.epic.md`). Empty when neither part is
 # known, for the caller to fall back on a name of its own. The artifact is the
 # invoking skill's unless the caller names one (`edit` mode's default for a
 # review no skill opened).
@@ -46,8 +48,9 @@ anchor_artifact_target() {
 anchor_draft_name() {
   local ext="$1" artifact="${2:-}" where=""
   [[ -n "$artifact" ]] || artifact=$(anchor_artifact_target)
-  if [[ "$artifact" == issue ]] && ! grep -q '[^[:space:]]' "${files_left:-/dev/null}" 2>/dev/null; then
-    artifact=new-issue
+  if [[ "$artifact" == issue || "$artifact" == epic ]] \
+     && ! grep -q '[^[:space:]]' "${files_left:-/dev/null}" 2>/dev/null; then
+    artifact="new-$artifact"
   fi
   if [[ -n "${files_name:-}" ]]; then
     where="$files_name"

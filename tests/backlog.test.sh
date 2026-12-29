@@ -34,6 +34,7 @@ bin="$work/bin"
 mkdir -p "$bin" "$work/fx"
 
 # Each stub serves fixtures from $FX and logs every call to $CALL_LOG.
+# $GH_ISSUES names another issue fixture, and $FAIL_EPICS fails the epic read.
 # $FAIL_AUTH makes every call fail as an expired token would; $OLD_GH makes gh
 # refuse closingIssuesReferences, as a gh that predates the field does.
 cat > "$bin/gh" <<'EOF'
@@ -43,6 +44,10 @@ echo "gh $*" >> "$CALL_LOG"
 [[ -z "${FAIL_AUTH:-}" ]] || { echo "HTTP 401: Bad credentials" >&2; exit 1; }
 case "$*" in
   "api user") echo '{"login":"me"}' ;;
+  "issue list"*"type:Epic"*) cat "$FX/gh-epics.json" ;;
+  "issue list"*issueType*)
+    if [[ -n "${OLD_GH:-}" ]]; then echo 'Unknown JSON field: "issueType"' >&2; exit 1; fi
+    if [[ -n "${NO_ISSUES:-}" ]]; then echo '[]'; else cat "$FX/${GH_ISSUES:-gh-issues.json}"; fi ;;
   "issue list"*) if [[ -n "${NO_ISSUES:-}" ]]; then echo '[]'; else cat "$FX/gh-issues.json"; fi ;;
   "pr list"*)
     if [[ -n "${OLD_GH:-}" && "$*" == *closingIssuesReferences* ]]; then
@@ -62,10 +67,18 @@ set -euo pipefail
 echo "glab $*" >> "$CALL_LOG"
 [[ -z "${FAIL_AUTH:-}" ]] || { echo "401 Unauthorized" >&2; exit 1; }
 case "$*" in
-  "api user") echo '{"username":"me"}' ;;
+  "api user")
+    # With no --hostname, glab asks the checkout's host, or gitlab.com.
+    [[ "$(git remote get-url origin)" == *gitlab* ]] || { echo "401 Unauthorized" >&2; exit 1; }
+    echo '{"username":"me"}' ;;
+  "api --hostname gitlab.example.com user") echo '{"username":"me"}' ;;
   "issue list"*) cat "$FX/gl-issues.json" ;;
+  "api graphql"*)
+    [[ -z "${FAIL_EPICS:-}" ]] || { echo '{"errors":[{"message":"Field does not exist"}]}'; exit 1; }
+    cat "$FX/gl-epics.json" ;;
   "mr list"*"--merged"*) cat "$FX/gl-merged.json" ;;
   "mr list"*) cat "$FX/gl-open.json" ;;
+  "api --hostname"*"/branches"* | "api projects/"*"/branches"*) echo '[]' ;;
   *) echo "stub glab: unhandled command: $*" >&2; exit 1 ;;
 esac
 EOF
@@ -136,13 +149,51 @@ cat > "$FX/gh-merged.json" <<'EOF'
 ]
 EOF
 
+# An epic assigned to me, among issues: #11 sits under it, #12 under one that
+# isn't in scope, and #13 under a parent that is no epic.
+jq '[.[] | if .number == 11 then .parent = {number: 40, url: "u/40"}
+           elif .number == 12 then .parent = {number: 41, url: "u/41"}
+           elif .number == 13 then .parent = {number: 16, url: "u/16"} else . end]
+    + [{"number":40,"title":"An epic of mine","url":"u/40","state":"OPEN","updatedAt":"2026-05-30T00:00:00Z",
+        "milestone":{"title":"1.0","dueOn":"2026-05-15T00:00:00Z"},"assignees":[],"issueType":{"name":"epic"},
+        "subIssuesSummary":{"completed":1,"total":4}}]' "$FX/gh-issues.json" > "$FX/gh-issues-epics.json"
+cat > "$FX/gh-epics.json" <<'EOF'
+[
+  {"number":41,"title":"All but closed","url":"u/41","state":"OPEN","updatedAt":"2026-05-29T00:00:00Z","milestone":null,
+   "issueType":{"name":"Epic"},"subIssuesSummary":{"completed":3,"total":3}},
+  {"number":42,"title":"Nothing to do with me","url":"u/42","state":"OPEN","updatedAt":"2026-05-29T00:00:00Z","milestone":null,
+   "issueType":{"name":"Epic"},"subIssuesSummary":{"completed":0,"total":3}}
+]
+EOF
+
+# GitLab's answer to the epic query: one in scope, and the same one again with
+# another as the ones the listed issues belong to.
+cat > "$FX/gl-epics.json" <<'EOF'
+{"data":{
+  "scope":{"workItems":{"nodes":[
+    {"iid":"1","title":"Mine","webUrl":"https://gitlab.example.com/groups/g/-/work_items/1","state":"OPEN","updatedAt":"2026-05-30T00:00:00Z",
+     "namespace":{"fullPath":"g"},"widgets":[{"dueDate":null},{"milestone":{"dueDate":"2026-05-20"}},
+       {"rolledUpCountsByType":[{"countsByState":{"all":1,"closed":1}},{"countsByState":{"all":9,"closed":2}}]}]}]}},
+  "held0":{"workItems":{"nodes":[
+    {"iid":"1","title":"Mine","webUrl":"https://gitlab.example.com/groups/g/-/work_items/1","state":"OPEN","updatedAt":"2026-05-30T00:00:00Z",
+     "namespace":{"fullPath":"g"},"widgets":[{"dueDate":null},{"milestone":{"dueDate":"2026-05-20"}},
+       {"rolledUpCountsByType":[{"countsByState":{"all":1,"closed":1}},{"countsByState":{"all":9,"closed":2}}]}]}]}},
+  "held1":{"workItems":{"nodes":[
+    {"iid":"1","title":"Another group's","webUrl":"https://gitlab.example.com/groups/top/sub/-/work_items/1","state":"OPEN","updatedAt":"2026-05-31T00:00:00Z",
+     "namespace":{"fullPath":"top/sub"},"widgets":[{"dueDate":"2026-07-01"},{"milestone":null},
+       {"rolledUpCountsByType":[{"countsByState":{"all":2,"closed":2}}]}]}]}}
+}}
+EOF
+
 cat > "$FX/gl-issues.json" <<'EOF'
 [
   {"iid":5,"title":"Closed by a draft MR","web_url":"g/5","state":"opened","updated_at":"2026-05-01T00:00:00.000Z","due_date":null,"milestone":null,"assignees":[{"username":"me"}],
+   "epic":{"iid":1,"url":"/groups/g/-/epics/1"},
    "description":"The MR list ignores the draft flag."},
   {"iid":6,"title":"MR from the issue's branch","web_url":"g/6","state":"opened","updated_at":"2026-05-02T00:00:00.000Z","due_date":null,"milestone":null,"assignees":[]},
   {"iid":8,"title":"Merged, still open","web_url":"g/8","state":"opened","updated_at":"2026-05-03T00:00:00.000Z","due_date":null,"milestone":{"due_date":"2026-05-20"},"assignees":[{"username":"me"}]},
-  {"iid":9,"title":"Due soon, unstarted","web_url":"g/9","state":"opened","updated_at":"2026-05-04T00:00:00.000Z","due_date":"2026-06-10","milestone":null,"assignees":[{"username":"me"}]}
+  {"iid":9,"title":"Due soon, unstarted","web_url":"g/9","state":"opened","updated_at":"2026-05-04T00:00:00.000Z","due_date":"2026-06-10","milestone":null,"assignees":[{"username":"me"}],
+   "epic":{"iid":1,"url":"/groups/top/sub/-/epics/1"}}
 ]
 EOF
 
@@ -335,6 +386,17 @@ expect "project #12" "$(field 12 7)" "12-remote-only"
 expect "project #12 stage" "$(field 12 3)" branch
 ok "github: --project reads issues, CRs and branches from the forge"
 
+grep -q 'type:Epic' "$CALL_LOG" && fail "github: with no parented issue the epics needn't be listed"
+GH_ISSUES=gh-issues-epics.json run "$gh_repo"
+expect "github epic is no issue" "$(issue_line 40)" ""
+expect "github epics" "$(grep '^EPIC=' <<<"$out")" "EPIC=#40 2026-05-15 2026-05-30 1/4 #11 overdue:2026-05-15 u/40 An epic of mine
+EPIC=#41 - 2026-05-29 3/3 #12 children-done u/41 All but closed"
+grep -qE '^(NEXT|OVERDUE)=.*#4[01]' <<<"$out" && fail "github: an epic is never the next step: $out"
+OLD_GH=1 GH_ISSUES=gh-issues-epics.json run "$gh_repo"
+expect "github old gh exit" "$status" 0
+expect "github old gh epics" "$(grep '^EPIC' <<<"$out" || true)" ""
+ok "github: an epic in scope, or over a listed issue, is listed apart from the issues"
+
 FAIL_AUTH=1 run "$gh_repo"
 expect "auth exit" "$status" 1
 grep -q '^BACKLOG_AUTH=1' <<<"$err" || fail "auth: expected BACKLOG_AUTH=1, got: $err"
@@ -379,7 +441,42 @@ section 5 | grep -q '^The MR list ignores the draft flag.$' || fail "gitlab deta
 section 5 | grep -q '^g/5$' || fail "gitlab details: web_url"
 ok "gitlab: DETAILS reads each issue's description"
 
+expect "gitlab epics" "$(grep '^EPIC=' <<<"$out")" "EPIC=g&1 2026-05-20 2026-05-30 3/10 #5 overdue:2026-05-20 https://gitlab.example.com/groups/g/-/work_items/1 Mine
+EPIC=top/sub&1 2026-07-01 2026-05-31 2/2 #9 children-done https://gitlab.example.com/groups/top/sub/-/work_items/1 Another group's"
+query=$(grep 'glab api graphql' "$CALL_LOG")
+for want in 'scope: group(fullPath: "g")' 'state: opened, includeAncestors: true' 'assigneeUsernames: ["me"]' \
+            'held0: group(fullPath: "g")' 'held1: group(fullPath: "top/sub")' 'iids: ["1"]'; do
+  [[ "$query" == *"$want"* ]] || fail "gitlab epic query lacks $want: $query"
+done
+ok "gitlab: epics in the project's groups, and over a listed issue in any group, each once"
+
+FAIL_EPICS=1 run "$gl_repo"
+expect "gitlab failed epics exit" "$status" 0
+expect "gitlab failed epics count" "$(grep '^ISSUE_COUNT=' <<<"$out")" "ISSUE_COUNT=4"
+grep -q '^EPIC_NOTE=.' <<<"$out" || fail "gitlab: an epic read that fails should say so: $out"
+ok "gitlab: an epic read that fails leaves the issues standing"
+
+run "$gl_repo" --project https://gitlab.example.com/a/b/c --assignee any
+grep -q 'glab api graphql --hostname gitlab.example.com .*scope: group(fullPath: "a/b")' "$CALL_LOG" \
+  || fail "gitlab --project should read its own group: $(cat "$CALL_LOG")"
+grep -q 'glab api graphql.*assignee' "$CALL_LOG" && fail "gitlab: any assignee is no filter"
+ok "gitlab: --project reads the epics of that project's group"
+
+run "$gh_repo" --forge gitlab --project https://gitlab.example.com/a/b/c.git
+expect "gitlab from a GitHub checkout exit" "$status" 0
+expect "gitlab from a GitHub checkout viewer" "$(grep '^VIEWER=' <<<"$out")" "VIEWER=me"
+grep '^glab api' "$CALL_LOG" > "$work/api.log"
+grep -v -- '--hostname gitlab.example.com' "$work/api.log" && fail "gitlab: an api call went to the checkout's host"
+expect "gitlab from a GitHub checkout branches" "$(grep '^BRANCH_SOURCE=' <<<"$out")" "BRANCH_SOURCE=forge"
+run "$gl_repo" --project a/b/c
+expect "gitlab project with no host" "$status" 0
+grep -q -- '--hostname' "$CALL_LOG" && fail "gitlab: a project path with no host is on the checkout's: $(cat "$CALL_LOG")"
+grep -q 'glab api projects/a%2Fb%2Fc/repository/branches' "$CALL_LOG" || fail "gitlab: the whole path is the project: $(cat "$CALL_LOG")"
+ok "gitlab: --project's host answers every api call, whatever checkout it runs in"
+
 run "$gl_repo" --assignee none --label a --label b --state closed
+grep -q 'state: closed.*assigneeWildcardId: NONE, labelName: \["a","b"\]' "$CALL_LOG" \
+  || fail "gitlab epic scope: $(grep graphql "$CALL_LOG")"
 grep -q -- 'glab issue list --output json --per-page 50 --closed --label a,b' "$CALL_LOG" \
   || fail "gitlab scope flags, calls:"$'\n'"$(cat "$CALL_LOG")"
 expect "gitlab unassigned" "$(grep '^ISSUE_COUNT=' <<<"$out")" "ISSUE_COUNT=1"

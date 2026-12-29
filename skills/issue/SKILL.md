@@ -1,6 +1,6 @@
 ---
 name: issue
-description: File a new forge issue (or update an existing one) that leads with WHY the work is needed, or review edits to several issues as one batch. Use when filing, creating, drafting, or updating an issue or ticket, or editing several at once (retitle, relabel, close, rewrite bodies). To find, browse, or pick which issue to work on next, use the `backlog` skill instead.
+description: File a new forge issue or epic (or update an existing one) that leads with WHY the work is needed, or review edits to several as one batch. Use when filing, creating, drafting, or updating an issue, ticket, or epic, or editing several at once (retitle, relabel, close, rewrite bodies). To find, browse, or pick which issue to work on next, use the `backlog` skill instead.
 ---
 
 # Issue
@@ -9,7 +9,7 @@ File a new issue whose job is to convey *why* the work is needed and *how* the a
 
 **Don't narrate your work.** Every step below is an operating instruction, not a script to read aloud — follow the execute-quietly discipline: `${CLAUDE_PLUGIN_ROOT}/guides/execute-quietly.md`. For this skill, the only things worth surfacing are a question you need answered, the review's manifest, and the final URL.
 
-Issue = a GitHub issue or a GitLab issue. Pick the forge tool by the `origin` remote.
+Issue = a GitHub issue or a GitLab issue. Pick the forge tool by the `origin` remote. An epic takes the same steps, with the differences in **When it's an epic**.
 
 ```mermaid
 %%{ init: { 'look': 'handDrawn' } }%%
@@ -77,6 +77,27 @@ Act on `TARGET_VIA`:
   - **GitLab:** the create/update use `glab api projects/:fullpath/…`, but `:fullpath` resolves from the *cwd* git dir — substitute the URL-encoded `TARGET_PROJECT` for `:fullpath` and add `--hostname <TARGET_HOST>` (required for self-hosted, harmless elsewhere).
   - `TARGET_LOCAL` — the checkout, set when the target is the repo you're standing in. Only the template step needs it; create/update are pure-remote and work without it (the common case for a repo you named from elsewhere).
 
+## When it's an epic
+
+An epic is an issue on GitHub and an object of its own, belonging to a group, on GitLab. It is one when the user says so, or when the reference does:
+
+- **GitLab:** a `/groups/<group>/-/epics/<iid>` or `/groups/<group>/-/work_items/<iid>` URL, or `<group>&<iid>`. A bare `&<iid>` is in the group the target project sits in.
+- **GitHub:** an issue whose type is `Epic` (`issueType.name` in the Step 1 fetch, in any case).
+
+Call it an epic everywhere the user reads: the manifest, the questions, the report. Pass `--artifact epic` to both `review-diff.sh` calls in Step 6, which names the file `<ref>.epic.md`, or `<where>.new-epic.md` for a new one. Shape the body by the "Epics" section of `${CLAUDE_PLUGIN_ROOT}/templates/issue-description.md`.
+
+**On GitHub** nothing else changes but the type on a create: add `--type <name>` where the repo's issue types include an epic. Where they don't, say so and ask whether to file it as a plain issue, which can still hold sub-issues.
+
+**On GitLab** these steps change, with every call in the forge cookbook's "Epics (GitLab)":
+
+- **Target repo:** the target is the group. Take it from the reference, or ask which group on a create that names none. Don't run `resolve-target.sh`, which finds projects. The host is the URL's, else `origin`'s.
+- **Step 1:** fetch the epic as `<current-json>`, and compose with `--no-milestone`.
+- **Step 3:** the `backlog` skill lists only epics tied to the user or their issues. On a create, list the group's open epics with the cookbook's call and offer any that overlaps.
+- **Step 4:** an epic's template is the group's rather than the checkout's. Look for one with the cookbook's calls, and compose into it as you would a project's.
+- **Step 5:** skip `forge-triage.sh`, since whoever can write an epic can label it. Labels come from the group's set. Leave the milestone and assignee alone: the API used here can't set either. Where the user asks for one, say to set it on the epic's page.
+- **Step 6:** `<ref>` is `<group>&<iid>`, `<group>` being the last segment of the group's path: `--name '<group>&<iid>' --title '<group>&<iid>: <title>' --detail group=<group path>`, and `--name '<group>'` on a create. Pass `--no-milestone` to every `issue-draft.sh` call. The manifest's first line is `New [`<group path>` epic](<group url>/-/epics)` or `Update [`<group>&<iid>`](<web_url>)`, and its metadata line is the labels alone. Back up with `--kind epic --group <group path>`. A create assigns nobody and announces nothing.
+- **Local images:** GitLab's API uploads files to projects only. Where the body embeds one, stop before the review and ask for a hosted URL.
+
 ## Several issues at once
 
 When the request covers two or more issues (filing one per plugin, relabelling a
@@ -85,7 +106,7 @@ below for each issue, then review them as one batch in revdiff instead of
 presenting them in chat. Follow `${CLAUDE_PLUGIN_ROOT}/guides/batch-review.md`,
 with this skill's items in `${CLAUDE_PLUGIN_ROOT}/templates/batch-items.md`:
 
-- **Issue** items, one per issue. Labels are replaced only where the request
+- **Issue** items, one per issue, and **Epic** items, one per GitLab epic. Labels are replaced only where the request
   asked for it; otherwise the Step 5 add-only rule holds.
 - **Change request** items, for an open CR the request moves with its issues
   (onto a milestone, a label).
@@ -107,7 +128,7 @@ Pick the forge per **Target repo** above (`gh` for GitHub, `glab` for GitLab).
 
   ```bash
   # GitHub
-  gh issue view <num> --json title,body,labels,milestone > <current-json>
+  gh issue view <num> --json title,body,labels,milestone,issueType > <current-json>   # an older gh has no issueType: leave it out
   ```
 
   ```bash

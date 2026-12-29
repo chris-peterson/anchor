@@ -1,6 +1,6 @@
 ---
 name: backlog
-description: List and rank the forge issues assigned to you, work already in flight first, so you can pick what to work on next — each issue is checked against the open CRs and branches carrying it, each CR for its draft state and whether you've run /anchor:review on it, and stale issues are flagged for an /anchor:issue batch. Use whenever finding, browsing, surveying, or choosing the next issue/ticket or CR to pick up, even when the user doesn't say "backlog" — e.g. "what's next?", "what should I work on?", "anything due soon?", "show my open issues", "what's in flight?", "is my backlog stale?". For filing or updating a single issue, use the `issue` skill instead.
+description: List and rank the forge issues assigned to you, work already in flight first, so you can pick what to work on next — each issue is checked against the open CRs and branches carrying it, each CR for its draft state and whether you've run /anchor:review on it, and stale issues are flagged for an /anchor:issue batch. Use whenever finding, browsing, surveying, or choosing the next issue/ticket or CR to pick up, even when the user doesn't say "backlog" — e.g. "what's next?", "what should I work on?", "anything due soon?", "show my open issues", "what's in flight?", "how are my epics doing?", "is my backlog stale?". For filing or updating a single issue, use the `issue` skill instead.
 ---
 
 # Backlog
@@ -52,6 +52,8 @@ Open with one line naming the scope (`Assigned to you · open`). It names the sc
 
 **Issues** gets the ranked table: **#**, **Title**, **Summary**, **In flight** (the CR and what it needs, the branch, or `—`), **Due**, **Updated** (relative). Add **Labels** only where any are set. **Summary** is what the issue asks for, from its description in `DETAILS`, in a phrase of about ten words that says something the title doesn't. Where the description is `_No description._`, or the issue is past the ones `DETAILS` holds, write `—`.
 
+**Epics**, when there are `EPIC=` lines, gets one row per epic: the epic linked to its URL with its title, progress (`3 of 10 closed`, or `—` for `0/0`), its due date, and which listed issues are in it. They are the ones assigned to the user and the ones their issues belong to. An epic is worked through its issues, so it is never the next step. On `EPIC_NOTE=`, say in one line that the epics couldn't be read, and why.
+
 Then the next step, from `NEXT`, with its one-line reason:
 
 | `NEXT` | Say |
@@ -62,13 +64,13 @@ Then the next step, from `NEXT`, with its one-line reason:
 | `ready <cr> own` | `/anchor:ready <cr>`: reviewed and still a draft |
 | `branch <#n> <branch>` | pick `<branch>` back up |
 | `issue <#n> -` | start `<#n>`, followed by two or three sentences from its description: the problem, and what done looks like |
-| `none` | nothing open in scope; offer the obvious widening |
+| `none` | nothing open in scope; offer the obvious widening, which is an epic's unassigned issues where one is listed |
 
 When `OVERDUE=` is present, name those issues in the same line, since they may outrank the work in flight, and let the user choose. Recommend only: run the next skill only when the user says to.
 
 ## Step 4: Propose edits for stale issues
 
-An issue is stale when its flags or stage say so. Where none is, and the search below finds nothing, end at the next step: this step adds no output. Otherwise propose one edit for each:
+An issue or epic is stale when its flags or stage say so. Where none is, and the search below finds nothing, end at the next step: this step adds no output. Otherwise propose one edit for each:
 
 | Flag or stage | Proposed edit |
 |---------------|---------------|
@@ -77,6 +79,8 @@ An issue is stale when its flags or stage say so. Where none is, and the search 
 | `overdue:<date>` | move it to the next milestone, or re-date it |
 | `idle:<days>d` | ask whether it's still wanted |
 | `old-branch` | ask whether to resume the branch or drop it |
+| an epic's `children-done` | close it: everything under it is closed |
+| an epic's `overdue:<date>` | ask whether to re-date it; on GitLab that is done on the epic's page, since `/anchor:issue` leaves an epic's dates alone |
 
 The script can't see one kind: an issue whose ask the code already satisfies, shipped by a CR that never referenced it. Where a title names something concrete (a command, a skill, a flag, a file), look for it (`grep`, `git log --grep`) and include the issue only if you can cite the file or commit.
 

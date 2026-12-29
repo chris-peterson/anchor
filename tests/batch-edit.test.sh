@@ -87,7 +87,7 @@ ok "start: a text that opens like a header but never closes one is refused, and 
 
 jq '.items[1].file = "notes/8.md" | .items[2].file = "(context).md"' "$items" > "$bad"
 o=$(b start --items "$bad" || true)
-[[ "$(grep -c 'the file must sit in one of milestones/ issues/ change_requests/ replies/ comments/' <<<"$o")" == 2 ]] \
+[[ "$(grep -c 'the file must sit in one of milestones/ epics/ issues/ change_requests/ replies/ comments/' <<<"$o")" == 2 ]] \
   || fail "an item outside its kind's directory, the table among them, should be refused: $o"
 ok "start: an item outside the directory for its kind is refused"
 

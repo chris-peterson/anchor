@@ -446,12 +446,13 @@ level rather than failing the run.
 
 ## Back up before an overwrite
 
-Any call below that edits an existing issue, CR, or milestone replaces what the
+Any call below that edits an existing issue, epic, CR, or milestone replaces what the
 forge held, so save it first (FORGE-13):
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/forge-backup.sh" --kind <issue|cr|milestone> --id <n> \
-  --expect-url <url> [--repo <path>] [--project <TARGET_PROJECT>] [--hostname <host>]
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/forge-backup.sh" --kind <issue|epic|cr|milestone> --id <n> \
+  --expect-url <url> [--repo <path>] [--project <TARGET_PROJECT>] [--group <group path>] \
+  [--hostname <host>]
 ```
 
 `--expect-url` is the url of the item you presented for approval. The script
@@ -459,7 +460,8 @@ saves the whole object as JSON under `.git/anchor/backups/` and prints
 `BACKUP_SAVED=1` when the saved item is that one; write only then. It reports no
 path, since there is nothing for the user to do with one until they ask for an
 undo. A `BACKUP_ERROR=` line means the read failed or the number reached another
-item (the line names both, and the saved copy), so stop rather than write. A GitLab milestone goes by its `id`, every
+item (the line names both, and the saved copy), so stop rather than write. A GitLab epic
+takes `--group`, the group it belongs to. A GitLab milestone goes by its `id`, every
 other kind by the number the forge shows. `prepare-review.sh --write` saves the
 description it replaces, and `review-status.sh record` and `mark-ready.sh` save
 the whole CR, each without reporting it, so their callers don't call this for
@@ -840,6 +842,79 @@ gh issue edit <num> --body-file /tmp/issue-body.aB3xKp.md
 # GitLab — the API form takes a file (the porcelain `glab issue update` does not).
 glab api -X PUT projects/:fullpath/issues/<iid> \
   -F "description=@/tmp/issue-body.aB3xKp.md"
+```
+
+## Epics (GitLab)
+
+An epic belongs to a group, so none of the project-scoped forms reach it:
+`glab issue view` and `projects/:fullpath` read an issue of the same number
+instead. `<group>` below is the group's full path, URL-encoded (`a%2Fb`).
+
+```bash
+# Read, and list the open ones
+glab api --hostname <host> groups/<group>/epics/<iid>
+glab api --hostname <host> 'groups/<group>/epics?state=opened&per_page=100'
+
+# The ones assigned to someone, from this group and those above it
+glab api graphql --hostname <host> -f query='{ group(fullPath: "<group path>") {
+  workItems(types: [EPIC], state: opened, includeAncestors: true, assigneeUsernames: ["<login>"], first: 50) {
+    nodes { iid title webUrl updatedAt namespace { fullPath } } } } }'
+
+# The labels it can take: the group's own and its ancestors'
+glab api --hostname <host> --paginate 'groups/<group>/labels?per_page=100'
+
+# The group's description templates: the project that holds them (null for none),
+# then their names, then one's `content`
+glab api --hostname <host> 'groups/<group>?with_projects=false' | jq .file_template_project_id
+glab api --hostname <host> projects/<project id>/templates/issues
+glab api --hostname <host> projects/<project id>/templates/issues/<name, URL-encoded>
+
+# Create
+glab api --hostname <host> -X POST groups/<group>/epics \
+  -F title="<TITLE>" -F "description=@<BODY_FILE>" -F labels="<a,b>"
+
+# Update: send only the fields that changed
+glab api --hostname <host> -X PUT groups/<group>/epics/<iid> \
+  -F "description=@<BODY_FILE>" -F title="<TITLE>" \
+  -F add_labels="<added,…>" -F remove_labels="<removed,…>"
+
+# Close or reopen; attach an issue by its global `id`, not its iid
+glab api --hostname <host> -X PUT groups/<group>/epics/<iid> -F state_event=close   # or reopen
+glab api --hostname <host> -X POST groups/<group>/epics/<iid>/issues/<issue id>
+```
+
+Known gaps:
+
+- **A label the group doesn't define may be created rather than refused.** The
+  issues API creates one, and the epics API doesn't say. Check each one against
+  the listing first.
+- **This API can't read or set an epic's milestone or assignees**, though an epic
+  has both as a work item. `anchor` leaves them as they are, and its `start_date`
+  and `due_date` too.
+- **One epic, two addresses.** REST reports `/-/epics/<iid>` and GraphQL
+  `/-/work_items/<iid>`; the iid is the same, the global id isn't.
+- **Files upload to projects only**, so an epic's body can't take a local image.
+- **The REST epics API is deprecated**, for removal in API v5, which has no date.
+  GitLab's replacement is the work items GraphQL API. Its reads are stable, and
+  `scripts/backlog.sh` uses them, since only they carry an epic's assignees. Its
+  writes (`workItemCreate`, `workItemUpdate`) are still marked experimental in
+  GitLab 19.4's schema, and take a global id for every label and milestone, so
+  `anchor` writes through REST. `glab work-items` wraps those same writes, is
+  experimental too, and has no label flag.
+- **Read a work item's fields through `widgets`, not `features`**, which the
+  schema marks experimental.
+- **Epics need GitLab Premium or Ultimate.** On a group without them, the read is
+  a 403 or 404.
+
+**GitHub has no epic object.** An epic there is an issue whose type is `Epic`,
+with sub-issues under it, where the repo's owner defines that type:
+
+```bash
+gh api graphql -F owner=<owner> -F name=<repo> -f query='
+  query($owner:String!,$name:String!){repository(owner:$owner,name:$name){
+    issueTypes(first:50){nodes{name}}}}' --jq '.data.repository.issueTypes.nodes[].name'
+gh issue create --type <name> …          # the rest as in "Issue create"
+gh issue create --parent <epic number> …  # a child of it
 ```
 
 ## Labels and milestones

@@ -30,7 +30,7 @@ follow-up fix).
   URL and GitLab a `merge_requests/new` one. Relaying that URL hands the user the
   web form, which lands exactly the CR a bare `create` would and puts the
   drafting on them. Say `/anchor:prepare-review` instead.
-- **Filing or updating an issue → `/anchor:issue`**, never a bare
+- **Filing or updating an issue or epic → `/anchor:issue`**, never a bare
   `gh issue create --body` / `glab issue create --description`. The skill leads
   the issue with *why* the work is needed, written for a reader who's never seen
   that part of the system — the shape a raw `create` drops.

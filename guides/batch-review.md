@@ -27,7 +27,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/batch-edit.sh" start --items <items.json> --
 ```
 
 - **`file`** is the item's path in the batch tree, in the directory for its
-  kind (`milestones/`, `issues/`, `change_requests/`, `replies/`, `comments/`) and named as
+  kind (`milestones/`, `epics/`, `issues/`, `change_requests/`, `replies/`, `comments/`) and named as
   `templates/batch-items.md` gives it. The table groups its rows by that
   directory, and the script refuses an item outside them. In a batch whose
   items span repos, the path starts at the repo instead
@@ -149,7 +149,7 @@ the next round as a `change` (REVIEW-40).
 ## Publish, then go again for what changed
 
 On `approved`, publish the `keep` and `edited` items, then finish the batch.
-Before each item that edits an existing issue, change request, or milestone,
+Before each item that edits an existing issue, epic, change request, or milestone,
 back it up as the forge cookbook's "Back up before an overwrite" describes,
 with the item's `url` as `--expect-url`, and publish it only on
 `BACKUP_SAVED=1`. A reply or a new item has

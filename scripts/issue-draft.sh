@@ -21,9 +21,13 @@
 # reading it has one right answer — which key is which, `none` meaning empty,
 # where the body starts, and on an update which labels were added or removed.
 #
+# The API a GitLab epic is written through can't set its milestone, so
+# --no-milestone leaves that line out of what compose writes, and has split
+# refuse one the reviewer added.
+#
 # compose   writes the file to stdout, from flags or from an issue's JSON as
 #           either CLI prints it (`gh issue view --json title,body,labels,milestone`
-#           or `glab issue view --output json`); a flag overrides the JSON.
+#           or `glab issue view --output json`, or GitLab's epics API); a flag overrides the JSON.
 # split     reads an approved file back. Writes the body alone beside the draft
 #           (`<draft>.body.md`, under the same /tmp grant) for `--body-file` /
 #           `description=@`, and prints the rest as KEY=value lines.
@@ -45,8 +49,8 @@
 #
 # Usage:
 #   issue-draft.sh compose [--from-json <file>] [--title <t>] [--label <name>]...
-#                          [--milestone <title>] [--body <file>]
-#   issue-draft.sh split <draft> [--against <current>]
+#                          [--milestone <title> | --no-milestone] [--body <file>]
+#   issue-draft.sh split <draft> [--against <current>] [--no-milestone]
 
 set -euo pipefail
 
@@ -70,7 +74,7 @@ unset_value() {
 }
 
 compose() {
-  local json="" title="" milestone="" body="" have_title=0 have_milestone=0 have_labels=0
+  local json="" title="" milestone="" body="" have_title=0 have_milestone=0 have_labels=0 no_milestone=0
   local -a labels=()
   while (($#)); do
     case "$1" in
@@ -78,10 +82,12 @@ compose() {
       --title)     title="${2?}"; have_title=1; shift 2 ;;
       --label)     labels+=("${2:?--label needs a name}"); have_labels=1; shift 2 ;;
       --milestone) milestone="${2?}"; have_milestone=1; shift 2 ;;
+      --no-milestone) no_milestone=1; shift ;;
       --body)      body="${2:?--body needs a file}"; shift 2 ;;
       *) usage ;;
     esac
   done
+  ((no_milestone && have_milestone)) && usage
   if [[ -n "$json" ]]; then
     [[ -r "$json" ]] || { echo "issue-draft.sh: cannot read $json" >&2; exit 64; }
     ((have_title)) || title=$(jq -r '.title // ""' "$json")
@@ -102,7 +108,7 @@ compose() {
   printf -- '---\n'
   printf 'title: %s\n' "$title"
   printf 'labels: %s\n' "${joined:-none}"
-  printf 'milestone: %s\n' "${milestone:-none}"
+  ((no_milestone)) || printf 'milestone: %s\n' "${milestone:-none}"
   printf -- '---\n\n'
   if [[ -n "$body" ]]; then
     cat "$body"
@@ -181,10 +187,11 @@ has_label() {
 }
 
 split() {
-  local draft="" against=""
+  local draft="" against="" no_milestone=0
   while (($#)); do
     case "$1" in
       --against) against="${2:?--against needs a file}"; shift 2 ;;
+      --no-milestone) no_milestone=1; shift ;;
       -*) usage ;;
       *) [[ -z "$draft" ]] || usage; draft="$1"; shift ;;
     esac
@@ -205,6 +212,11 @@ split() {
   local body_file="${draft%.md}.body.md"
   if ! parse "$draft" "$body_file"; then
     echo "ISSUE_DRAFT_ERROR=$parse_error"
+    exit 1
+  fi
+
+  if ((no_milestone)) && [[ -n "$parsed_milestone" ]]; then
+    echo "ISSUE_DRAFT_ERROR=anchor can't set a GitLab epic's milestone, and the draft sets '$parsed_milestone'"
     exit 1
   fi
 

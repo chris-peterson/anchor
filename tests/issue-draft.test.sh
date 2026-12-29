@@ -52,6 +52,20 @@ grep -qx 'title: Old title' "$work/upd.md" || fail "the title rides from the JSO
 grep -qx 'labels: bug, docs, forge' "$work/upd.md" || fail "a flag overrides the JSON: $(cat "$work/upd.md")"
 ok "compose: gh and glab JSON give the same file, and a flag overrides it"
 
+# A GitLab epic: the epics API's JSON, whose milestone can't be set there.
+printf '{"iid":1,"title":"Unify","description":"why\\n","labels":["api"]}' > "$work/epic.json"
+bash "$draft_sh" compose --from-json "$work/epic.json" --no-milestone > "$work/epic.md"
+[ "$(sed -n 1,4p "$work/epic.md")" = $'---\ntitle: Unify\nlabels: api\n---' ] || fail "an epic's file has no milestone line: $(cat "$work/epic.md")"
+o=$(bash "$draft_sh" split "$work/epic.md" --against "$work/epic.md" --no-milestone)
+[ "$(key "$o" MILESTONE_CHANGED)" = 0 ] || fail "an epic splits with no milestone: $o"
+printf -- '---\ntitle: Unify\nlabels: api\nmilestone: 2.4\n---\n\nwhy\n' > "$work/epic-ms.md"
+rc=0; o=$(bash "$draft_sh" split "$work/epic-ms.md" --no-milestone) || rc=$?
+[ "$rc" = 1 ] || fail "a milestone added to an epic should exit 1, got $rc: $o"
+[[ "$(key "$o" ISSUE_DRAFT_ERROR)" == *"can't set a GitLab epic's milestone"* ]] || fail "a refused milestone should say why: $o"
+rc=0; bash "$draft_sh" compose --title T --milestone 2.4 --no-milestone >/dev/null 2>&1 || rc=$?
+[ "$rc" = 64 ] || fail "--milestone with --no-milestone is a usage error, got $rc"
+ok "--no-milestone: an epic's file has no milestone, and refuses one added"
+
 # --- split ------------------------------------------------------------------
 o=$(bash "$draft_sh" split "$work/new.md")
 [ "$(key "$o" TITLE)" = 'Retry a dropped call' ] || fail "split title: $o"

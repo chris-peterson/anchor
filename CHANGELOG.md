@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`/anchor:issue` writes epics.** Give it a GitLab epic (its URL, or `group&1`), or ask for a new one in a group, and it drafts, reviews, backs up, and writes the epic, with the group's labels. Before, an epic opened for review as an issue, in a file named `group&1.issue.md`; it's now `group&1.epic.md`, or `group.new-epic.md` for a new one. A batch can hold epics beside issues. An epic's milestone, assignees, and dates are left as they are. On GitHub, an issue whose type is `Epic` is reviewed as an epic, and a new one is filed with that type where the repo has it. An epic on GitLab can't take a local screenshot, since GitLab's API uploads files to projects only.
+- **`/anchor:backlog` lists epics.** Beside your issues it now shows the epics assigned to you and the ones your issues belong to, each with how much of it is closed, and suggests closing an epic whose issues are all done. On GitLab it looks in the project's group and the groups above it. A GitHub epic used to be ranked as an issue to start on, and no longer is.
+
+### Fixed
+
+- **`/anchor:backlog` can survey a self-hosted GitLab project from any checkout.** Named from a GitHub checkout, or from one on another GitLab, the project failed with a 401: the signed-in user was looked up on the checkout's host, or gitlab.com, instead of the project's.
+
 ## 2.4.2
 
 ### Fixed

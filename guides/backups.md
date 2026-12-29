@@ -24,6 +24,7 @@ under.
 | `cr-<n>-….md` | `/anchor:prepare-review` writes a description | The description alone, exactly as the CR held it |
 | `cr-<n>-….json` | `/anchor:ready`, a review round recording the Review status, a label or milestone edit | The whole CR: title, body, labels, milestone, state, draft flag, URL |
 | `issue-<n>-….json` | `/anchor:issue` updates one issue or publishes a batch | The whole issue: title, body, labels, milestone, state, URL |
+| `<group>-epic-<n>-….json` | `/anchor:issue` updates a GitLab epic (a GitHub epic is an issue, saved as one) | The epic as the forge's API returns it |
 | `milestone-<n>-….json` | A batch that changes a milestone | The milestone as the forge's API returns it |
 
 An item from a project other than `origin`'s gets the project's path in front of
@@ -48,7 +49,7 @@ description write, so put one back yourself with the steps under
 [Manually](#manually).
 
 Restoring is itself an overwrite. **Have the agent save what's there now first**
-(`anchor`'s `scripts/forge-backup.sh --kind <cr|issue|milestone> --id <n>`), so
+(`anchor`'s `scripts/forge-backup.sh --kind <cr|issue|epic|milestone> --id <n>`), so
 the restore can be undone too.
 
 > [!TIP]
@@ -85,7 +86,7 @@ body=$(mktemp)
 jq -r '.body // .description' <kind>-<n>-<time>-<pid>.json > "$body"
 
 gh issue edit <n> --body-file "$body"                                # GitHub; a CR: gh pr edit
-glab api -X PUT projects/:fullpath/issues/<n> -F "description=@$body" # GitLab; a CR: merge_requests/<n>
+glab api -X PUT projects/:fullpath/issues/<n> -F "description=@$body" # GitLab; a CR: merge_requests/<n>; an epic: groups/<group, URL-encoded>/epics/<n>
 ```
 
 The other fields come back the same way, one edit each. See what the backup held

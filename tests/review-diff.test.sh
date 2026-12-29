@@ -682,6 +682,16 @@ run --skill issue --mode diff --files "$work/none.md" "$work/draft.md" --name be
 grep -qxF -- '--only=beacon.new-issue.md' "$work/files.args" || fail "a new issue is <repo>.new-issue.md: $(cat "$work/files.args")"
 run --skill issue --mode diff --files "$work/none.md" "$work/draft.md" >/dev/null
 grep -qxF -- '--only=repo.new-issue.md' "$work/files.args" || fail "a new issue with no --name goes by the repo alone: $(cat "$work/files.args")"
+# An epic is named as one, on an update and on a create.
+run --skill issue --artifact epic --mode diff --files "$work/current.md" "$work/draft.md" --name 'platform&1' >/dev/null
+grep -qxF -- '--only=platform&1.epic.md' "$work/files.args" || fail "an epic's file is <group>&<iid>.epic.md: $(cat "$work/files.args")"
+run --skill issue --artifact epic --mode diff --files "$work/none.md" "$work/draft.md" --name platform >/dev/null
+grep -qxF -- '--only=platform.new-epic.md' "$work/files.args" || fail "a new epic is <group>.new-epic.md: $(cat "$work/files.args")"
+for bad in '--skill issue --artifact story' '--skill release --artifact epic'; do
+  # shellcheck disable=SC2086  # each is a list of flags
+  rc=0; run $bad --mode diff --files "$work/current.md" "$work/draft.md" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 64 ] || fail "$bad should exit 64, got $rc"
+done
 rc=0; run --mode diff --files "$work/current.md" "$work/draft.md" --name 'group/acme#7' >/dev/null 2>&1 || rc=$?
 [ "$rc" = 64 ] || fail "--name holding a / should exit 64, got $rc"
 unset REVDIFF_TREE_CAPTURE REVDIFF_ARGS_FILE

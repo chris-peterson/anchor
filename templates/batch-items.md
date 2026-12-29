@@ -13,7 +13,7 @@ the body below it. The current text is written in the same shape as the proposed
 one, so an unchanged field doesn't show as an edit. A kind with nothing but a
 body has no header.
 
-Each kind has its own directory in the batch tree (`milestones/`, `issues/`,
+Each kind has its own directory in the batch tree (`milestones/`, `epics/`, `issues/`,
 `change_requests/`, `replies/`, `comments/`), and the table in `(context).md` groups its rows
 under the same kinds. In a batch whose items span repos, every file name below
 starts with the repo's name as a directory above its kind (`<repo>/issues/<number>.md`),
@@ -51,6 +51,19 @@ Used by the `issue` skill's "Several issues at once".
   `reopen`). A milestone that is already closed takes the API form in the forge
   cookbook's "Labels and milestones" on GitHub, where `--milestone` finds open
   ones only.
+
+## Epic
+
+Used by the `issue` skill for a GitLab epic. A GitHub epic is an issue, and goes
+in as an Issue item.
+
+- **File and id**: `epics/<iid>.md` for an update, `epics/new-<slug>.md` for a new
+  epic, with `<group>&<iid>` as the `id`. In a batch that spans repos, the group's
+  last path segment stands where a repo's name would (`<group>/epics/<iid>.md`).
+- **Header and body**: the Issue item's without `milestone`, which `anchor` can't
+  set on an epic.
+- **Current text**, **`url`**, and **Publish**: the forge cookbook's "Epics
+  (GitLab)", with the epic's `web_url`. Epics publish before the issues.
 
 ## Change request
 

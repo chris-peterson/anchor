@@ -61,15 +61,16 @@ TABLE="(context).md"
 
 # Each item sits in the directory for its kind, and the table groups its rows
 # under that kind's heading, in this order.
-KINDS=(milestones issues change_requests replies comments)
+KINDS=(milestones epics issues change_requests replies comments)
 # An item's kind is its file's first directory, or its second in a batch across
 # repos, where the first is the repo (<repo>/issues/<n>.md).
 # shellcheck disable=SC2016  # $p and $k are jq variables
-KINDS_JQ='def kinds: ["milestones","issues","change_requests","replies","comments"];
+KINDS_JQ='def kinds: ["milestones","epics","issues","change_requests","replies","comments"];
   def kind_of: split("/") as $p | if ($p[0] | IN(kinds[])) then $p[0] else ($p[1] // "") end;'
 kind_heading() {
   case "$1" in
     milestones) echo "Milestones" ;;
+    epics) echo "Epics" ;;
     issues) echo "Issues" ;;
     change_requests) echo "Change requests" ;;
     replies) echo "Replies" ;;

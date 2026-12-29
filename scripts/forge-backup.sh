@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Save an issue, a change request, or a milestone as the forge holds it, before
+# Save an issue, an epic, a change request, or a milestone as the forge holds it, before
 # a skill overwrites any of it (FORGE-13).
 #
 # Why a script (not skill prose): the read is deterministic and differs per
@@ -26,12 +26,15 @@
 # Exit codes: 0 saved · 1 the read or the save failed · 64 usage error
 #
 # Usage:
-#   forge-backup.sh --kind <issue|cr|milestone> --id <n> --expect-url <url> [--repo <path>]
-#                   [--project <owner/name|group/project>] [--hostname <host>]
+#   forge-backup.sh --kind <issue|epic|cr|milestone> --id <n> --expect-url <url> [--repo <path>]
+#                   [--project <owner/name|group/project>] [--group <group/subgroup>]
+#                   [--hostname <host>]
 #
 # --project names a project other than origin's; the forge is still origin's.
 # A GitHub milestone and every GitLab kind are read by number through the API,
-# a GitLab milestone by its id (not its iid).
+# a GitLab milestone by its id (not its iid). A GitLab epic belongs to a group,
+# so it takes --group, which also makes the forge GitLab whatever origin is; a
+# GitHub epic is an issue, and is saved as one.
 
 set -euo pipefail
 
@@ -49,6 +52,7 @@ kind=""
 id=""
 expect_url=""
 project=""
+group=""
 hostname=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -57,14 +61,16 @@ while [[ $# -gt 0 ]]; do
     --expect-url) expect_url="${2:?--expect-url needs a url}"; shift 2 ;;
     --repo)     CTX_REPO="${2:?--repo needs a path}"; shift 2 ;;
     --project)  project="${2:?--project needs a path}"; shift 2 ;;
+    --group)    group="${2:?--group needs a path}"; shift 2 ;;
     --hostname) hostname="${2:?--hostname needs a host}"; shift 2 ;;
     *) echo "forge-backup.sh: unknown argument: $1" >&2; exit 64 ;;
   esac
 done
 case "$kind" in
-  issue|cr|milestone) ;;
-  *) echo "forge-backup.sh: --kind must be issue, cr, or milestone" >&2; exit 64 ;;
+  issue|epic|cr|milestone) ;;
+  *) echo "forge-backup.sh: --kind must be issue, epic, cr, or milestone" >&2; exit 64 ;;
 esac
+[[ -z "$group" || "$kind" == epic ]] || { echo "forge-backup.sh: --group goes with --kind epic" >&2; exit 64; }
 [[ -n "$id" ]] || { echo "forge-backup.sh: --id is required" >&2; exit 64; }
 [[ -n "$expect_url" ]] || { echo "forge-backup.sh: --expect-url is required" >&2; exit 64; }
 
@@ -72,6 +78,8 @@ ctx_resolve_repo
 echo "RESOLVED_VIA=$RESOLVED_VIA"
 
 forge=$(anchor_forge_of_origin)
+[[ -z "$group" ]] || forge=gitlab
+[[ "$kind/$forge" != epic/github ]] || kind=issue
 host_args=()
 [[ -z "$hostname" ]] || host_args=(--hostname "$hostname")
 
@@ -89,6 +97,9 @@ case "$forge" in
     enc=":fullpath"
     [[ -z "$project" ]] || enc=$(printf '%s' "$project" | jq -sRr @uri)
     case "$kind" in
+      epic)
+        [[ -n "$group" ]] || { echo "forge-backup.sh: a GitLab epic needs --group" >&2; exit 64; }
+        read_cmd=(glab api ${host_args[@]+"${host_args[@]}"} "groups/$(printf '%s' "$group" | jq -sRr @uri)/epics/$id") ;;
       issue)     read_cmd=(glab api ${host_args[@]+"${host_args[@]}"} "projects/$enc/issues/$id") ;;
       cr)        read_cmd=(glab api ${host_args[@]+"${host_args[@]}"} "projects/$enc/merge_requests/$id") ;;
       milestone) read_cmd=(glab api ${host_args[@]+"${host_args[@]}"} "projects/$enc/milestones/$id") ;;
@@ -103,6 +114,7 @@ fi
 
 name="$kind-$id"
 [[ -z "$project" ]] || name="${project//[^[:alnum:]]/-}-$name"
+[[ -z "$group" ]] || name="${group//[^[:alnum:]]/-}-$name"
 if ! path=$(anchor_backup_path "$name" json); then
   echo "BACKUP_ERROR=not in a git repository, so there is nowhere to keep the backup"
   exit 1
@@ -113,6 +125,12 @@ printf '%s\n' "$json" > "$path"
 # milestone) carry that as `html_url` beside an API-endpoint `url`, so `url` is
 # read last: it is the page only on `gh … view` output, which has nothing else.
 url=$(jq -r '.html_url // .web_url // .url // empty' <<<"$json")
+# GitLab serves one epic at two addresses, and its REST and GraphQL APIs each
+# report a different one.
+if [[ "$kind" == epic ]]; then
+  url="${url/\/-\/work_items\///-/epics/}"
+  expect_url="${expect_url/\/-\/work_items\///-/epics/}"
+fi
 if [[ -z "$url" || "$url" != "$expect_url" ]]; then
   title=$(jq -r '.title // empty' <<<"$json")
   echo "BACKUP_ERROR=the backup saved ${url:-a $kind with no url}${title:+ ($title)}, not $expect_url, the item about to be written; refusing the write (saved copy: $path)"

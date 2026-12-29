@@ -92,6 +92,8 @@ set -euo pipefail
 #
 #   --skill <name>  tells an adapter which artifact is under review. It does not
 #     pick the mode.
+#   --artifact <issue|epic>  which of the two --skill issue is editing, `issue`
+#     when left out. It names the file (`<ref>.epic.md`) and the header's next step.
 #   --mode <edit|diff>  run this mode rather than the default `diff` —
 #     what a caller passes back after probing, so the review opens in the shape
 #     the probe said was reachable.
@@ -190,6 +192,7 @@ source "$here/lib/item-review.sh"
 source "$here/lib/change-notes.sh"
 CTX_REPO=""
 review_skill=""
+review_artifact=""
 mode_override=""
 tool_override=""
 review_annotations=""
@@ -215,6 +218,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo)     CTX_REPO="${2:?--repo needs a path}"; shift 2 ;;
     --skill)    review_skill="${2:?--skill needs a name}"; shift 2 ;;
+    --artifact) review_artifact="${2:?--artifact needs issue or epic}"; shift 2 ;;
     --mode)     mode_override="${2:?--mode needs edit or diff}"; shift 2 ;;
     --tool)  tool_override="${2:?--tool needs a name}"; shift 2 ;;
     --path)     stage_paths+=("${2:?--path needs a path}"); shift 2 ;;
@@ -232,6 +236,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 set -- "${rest[@]+"${rest[@]}"}"
+case "$review_artifact" in
+  "") ;;
+  issue|epic)
+    [[ "$review_skill" == issue ]] \
+      || { echo "review-diff.sh: --artifact goes with --skill issue" >&2; exit 64; } ;;
+  *) echo "review-diff.sh: --artifact must be issue or epic, got: $review_artifact" >&2; exit 64 ;;
+esac
 caller_dir="$PWD"
 ctx_resolve_repo
 
@@ -839,7 +850,7 @@ review_next_step() {
       if [[ "$header_mode" == "local" ]]; then echo "commit this change and push it"
       elif [[ "$reviews_unpushed" -eq 1 ]]; then echo "push these commits"; fi ;;
     prepare-review) echo "open or update the CR with this description" ;;
-    issue)          echo "file or update the issue with this body" ;;
+    issue)          echo "file or update the ${review_artifact:-issue} with this body" ;;
     release)        echo "use these notes for the release" ;;
     resolve-feedback)
       [[ "$header_mode" != "local" ]] || echo "commit this fix and push it" ;;
@@ -939,7 +950,7 @@ fi
 # adapter (sourced below) counts as a consumer — it runs in this same shell.
 export review_subject review_mode review_tool
 export diff_range diff_staged diff_paths files_left files_right files_name review_title review_details_json
-export review_label message_file review_skill review_annotations review_seeded review_reply review_items review_untracked
+export review_label message_file review_skill review_artifact review_annotations review_seeded review_reply review_items review_untracked
 export review_own_context
 
 # What the commit will carry, taken as the review opens. revdiff reads the

@@ -85,6 +85,20 @@ that apply, and omit the section when none do. Common ones: input validation,
 caller authorization, regressions to existing behavior, external runtime
 dependencies, and rollout / rollback steps for a risky change.
 
+## Epics
+
+An epic is the reason several issues belong together, so its body carries what no
+one of them can. The sections above hold, read at that level:
+
+- **Context**: the outcome the whole set is for, and why now.
+- **Proposed approach**: how the work divides and what has to come first. Leave
+  each piece's plan to its own issue.
+- **Acceptance criteria**: what is true once every child is done, not a
+  checklist of the children.
+
+**Don't list the child issues in the body.** The forge shows the ones attached to
+the epic, with their state, and a list in the prose goes stale as they change.
+
 ## Callouts: define terms and explain decisions inline
 
 A short blockquote callout earns its place where a newcomer would otherwise be

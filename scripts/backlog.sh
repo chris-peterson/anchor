@@ -49,6 +49,14 @@
 # due date of their own, so the milestone's stands in; on GitLab the issue's own
 # due date, else its milestone's.
 #
+# Epics. An epic is worked through its issues, so it is listed apart from them,
+# never ranked among them or named as the next step. The ones listed are those the
+# scope matches and those a listed issue belongs to, in the state asked for:
+# an epic often has no assignee, and the one your issue sits under is yours to
+# know about either way. On GitLab an epic is its group's, read from the
+# project's group and the groups above it through the work items GraphQL API; the
+# REST epics API has no assignee. On GitHub it is an issue of type Epic.
+#
 # The next step follows from the same facts, so it is decided here too: a CR
 # waiting on the viewer, else a branch in progress, else the top unstarted
 # issue.
@@ -80,6 +88,15 @@
 #               ready    the viewer's own draft, reviewed: mark it ready
 #               wait     on reviewers, on the author (someone else's draft),
 #                        or on merge
+#   EPIC=<ref> <due|-> <updated> <done>/<total> <issues|-> <flags|-> <url> <title>
+#       soonest due first, undated last, then most recently updated
+#       ref     #n on GitHub, <group path>&<iid> on GitLab
+#       total   the items under it, at any depth on GitLab, direct on GitHub
+#       issues  the listed issues that belong to it (#n,#n)
+#       flags   comma-separated, or -:
+#               overdue:<date>   the due date has passed
+#               children-done    open, with every item under it closed
+#   EPIC_NOTE=<message>      the epics couldn't be read; the rest still stands
 #   NEXT=<step> <ref> <detail>
 #       review <cr> <own|theirs>:<none|partial>   run /anchor:review on it
 #       ready  <cr> own                           run /anchor:ready on it
@@ -182,7 +199,19 @@ forge_read() {
 
 today="${ANCHOR_TODAY:-$(date -u +%Y-%m-%d)}"
 
-viewer=$(anchor_forge_self "$forge") || fail "$viewer"
+# A GitLab --project names its own host, which `glab api` has to be told: it
+# otherwise asks the host of the checkout it runs in.
+project_host="" project_path="" host_args=()
+if [[ "$forge" == gitlab && -n "$project" ]]; then
+  project_path="${project#*://}"; project_path="${project_path%.git}"
+  if [[ "$project" == *://* || "${project_path%%/*}" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:[0-9]+)?$ ]]; then
+    project_host="${project_path%%/*}"
+    project_path="${project_path#*/}"
+    host_args=(--hostname "$project_host")
+  fi
+fi
+
+viewer=$(anchor_forge_self "$forge" "$project_host") || fail "$viewer"
 
 repo_flag=()
 [[ -z "$project" ]] || repo_flag=(-R "$project")
@@ -197,7 +226,16 @@ if [[ "$forge" == github ]]; then
     *)    args+=(--assignee "$assignee") ;;
   esac
   for l in "${labels[@]+"${labels[@]}"}"; do args+=(--label "$l"); done
-  issues=$(forge_read gh "${args[@]}" "${repo_flag[@]+"${repo_flag[@]}"}")
+  # The type, parent, and sub-issue count arrived later than the rest; an older
+  # gh that doesn't know them lists an epic as the issue it is.
+  epic_fields=issueType,parent,subIssuesSummary
+  if issues=$(anchor_forge gh "${args[@]/%,body/,body,$epic_fields}" "${repo_flag[@]+"${repo_flag[@]}"}"); then
+    :
+  elif grep -qE 'issueType|parent|subIssuesSummary' <<<"$issues"; then
+    issues=$(forge_read gh "${args[@]}" "${repo_flag[@]+"${repo_flag[@]}"}")
+  else
+    fail "$issues"
+  fi
 
   cr_fields=number,title,url,body,headRefName,headRefOid,isDraft,author,updatedAt
   # closingIssuesReferences arrived later than the rest; an older gh that
@@ -233,6 +271,74 @@ else
   merged_crs=$(forge_read glab mr list --merged --output json --per-page 50 "${repo_flag[@]+"${repo_flag[@]}"}")
 fi
 
+# Epics, as [{ref, title, url, state, due, updated, done, total, issues}], and on
+# GitHub taken out of the issues. A read that fails leaves the survey standing.
+epics='[]' epic_note=""
+if [[ "$forge" == github ]]; then
+  is_epic='def is_epic: (.issueType.name // "") | ascii_downcase == "epic";'
+  found=$(jq "$is_epic"'map(select(is_epic))' <<<"$issues")
+  issues=$(jq "$is_epic"'map(select(is_epic | not))' <<<"$issues")
+  # A listed issue's parent says nothing of its own type, so the epics are
+  # listed only where some issue has a parent that isn't already here.
+  if [[ "$(jq -n --argjson i "$issues" --argjson e "$found" \
+             '[$i[].parent.number // empty] - [$e[].number] | length')" -gt 0 ]]; then
+    if out=$(anchor_forge gh issue list --state "$state" --limit 100 --search "type:Epic" \
+               --json "number,title,url,state,updatedAt,milestone,$epic_fields" "${repo_flag[@]+"${repo_flag[@]}"}"); then
+      found=$(jq -n --argjson i "$issues" --argjson e "$found" --argjson o "$out" \
+        '[$i[].parent.url // empty] as $p | $e + [$o[] | select(.url as $u | $p | index($u))] | unique_by(.number)')
+    else
+      epic_note="$out"
+    fi
+  fi
+  epics=$(jq -n --argjson i "$issues" --argjson e "$found" '
+    [$e[] | . as $epic
+     | {ref: "#\(.number)", title, url, state: (.state | ascii_downcase), updated: .updatedAt,
+        due: (.milestone.dueOn // null | if . then .[0:10] else null end),
+        done: (.subIssuesSummary.completed // 0), total: (.subIssuesSummary.total // 0),
+        issues: [$i[] | select(.parent.url == $epic.url) | .number]}]')
+else
+  epic_path="${project_path:-$(anchor_remote_project origin)}"
+  case "$state" in open) epic_state=opened ;; *) epic_state="$state" ;; esac
+  # One request: the scope's epics, then the ones listed issues name, by group.
+  # A personal namespace is no group, so it answers null and lists none.
+  # shellcheck disable=SC2016 # a jq program, not shell
+  epic_query=$(jq -rn --arg group "${epic_path%/*}" --arg state "$epic_state" --arg assignee "$assignee" \
+      --arg viewer "$viewer" --argjson limit "$((limit < 100 ? limit : 100))" --argjson issues "$issues" '
+    ($ARGS.positional) as $labels
+    | (if $assignee == "me" then ", assigneeUsernames: [\($viewer | tojson)]"
+       elif $assignee == "none" then ", assigneeWildcardId: NONE"
+       elif $assignee == "any" then ""
+       else ", assigneeUsernames: [\($assignee | tojson)]" end) as $who
+    | (if ($labels | length) > 0 then ", labelName: \($labels | tojson)" else "" end) as $lab
+    | ([$issues[].epic.url // empty | capture("groups/(?<g>.+)/-/(?:epics|work_items)/(?<n>[0-9]+)")]
+       | group_by(.g) | map({g: .[0].g, iids: (map(.n) | unique)})) as $held
+    | "query {"
+      + " scope: group(fullPath: \($group | tojson)) { workItems(types: [EPIC], state: \($state), includeAncestors: true, sort: UPDATED_DESC, first: \($limit)\($who)\($lab)) { nodes { ...E } } }"
+      + ([$held | to_entries[] | " held\(.key): group(fullPath: \(.value.g | tojson)) { workItems(types: [EPIC], state: \($state), first: 100, iids: \(.value.iids | tojson)) { nodes { ...E } } }"] | join(""))
+      + " } fragment E on WorkItem { iid title webUrl state updatedAt namespace { fullPath }"
+      + " widgets(onlyTypes: [START_AND_DUE_DATE, MILESTONE, HIERARCHY]) {"
+      + " ... on WorkItemWidgetStartAndDueDate { dueDate }"
+      + " ... on WorkItemWidgetMilestone { milestone { dueDate } }"
+      + " ... on WorkItemWidgetHierarchy { rolledUpCountsByType { countsByState { all closed } } } } }"
+    ' --args "${labels[@]+"${labels[@]}"}")
+  if out=$(anchor_forge glab api graphql "${host_args[@]+"${host_args[@]}"}" -f "query=$epic_query") \
+     && jq -e '.data and (has("errors") | not)' >/dev/null 2>&1 <<<"$out"; then
+    epics=$(jq -n --argjson i "$issues" --argjson o "$out" '
+      def key: capture("groups/(?<g>.+)/-/(?:epics|work_items)/(?<n>[0-9]+)") | "\(.g)&\(.n)";
+      [$o.data[] | .workItems.nodes[]? | . as $e
+       | {ref: "\(.namespace.fullPath)&\(.iid)", title, url: .webUrl, updated: .updatedAt,
+          state: (if .state == "OPEN" then "open" else "closed" end),
+          due: ([.widgets[] | .dueDate // empty] + [.widgets[] | .milestone.dueDate // empty] | .[0]),
+          done: ([.widgets[].rolledUpCountsByType[]?.countsByState.closed] | add // 0),
+          total: ([.widgets[].rolledUpCountsByType[]?.countsByState.all] | add // 0)}
+       | .ref as $r | .issues = [$i[] | select((.epic.url // "" | if . == "" then "" else key end) == $r) | .iid]]
+      | unique_by(.ref)')
+  else
+    epic_note=$(jq -r '[.errors[]?.message] | join("; ")' 2>/dev/null <<<"$out") || epic_note="$out"
+    epic_note="${epic_note:-$out}"
+  fi
+fi
+
 # Branches, as [{name, ts}] with ts in epoch seconds (0 when the forge's list
 # carries no date, which counts as active rather than old).
 branch_source=local
@@ -254,10 +360,8 @@ elif [[ "$forge" == github ]]; then
     branches='[]'; branch_source=none
   fi
 else
-  host_path="${project#*://}"; host_path="${host_path%.git}"
-  path="${host_path#*/}"
-  if out=$(anchor_forge glab api --hostname "${host_path%%/*}" \
-             "projects/${path//\//%2F}/repository/branches?per_page=100"); then
+  if out=$(anchor_forge glab api "${host_args[@]+"${host_args[@]}"}" \
+             "projects/${project_path//\//%2F}/repository/branches?per_page=100"); then
     branches=$(jq '[.[] | {name, ts: ((.commit.committed_date // "")[0:19] + "Z" | fromdateiso8601? // 0)}]' <<<"$out")
     branch_source=forge
   else
@@ -411,6 +515,15 @@ if ! report=$(jq -n -r \
   fail "could not read the forge's JSON"
 fi
 printf '%s\n' "$report"
+
+# shellcheck disable=SC2016 # a jq program, not shell
+jq -n -r --arg today "$today" --argjson epics "$epics" '
+  $epics | sort_by(.updated) | reverse | sort_by(.due // "9999-12-31") | .[]
+  | [ (if .state == "open" and .due != null and .due < $today then "overdue:\(.due)" else empty end),
+      (if .state == "open" and .total > 0 and .done == .total then "children-done" else empty end) ] as $flags
+  | "EPIC=\(.ref) \(.due // "-") \(.updated[0:10]) \(.done)/\(.total) \(if (.issues | length) > 0 then .issues | map("#\(.)") | join(",") else "-" end) \(if ($flags | length) > 0 then $flags | join(",") else "-" end) \(.url) \(.title | gsub("[\r\n]+"; " "))"' \
+  || fail "could not read the epics"
+[[ -z "$epic_note" ]] || echo "EPIC_NOTE=$(head -n 1 <<<"$epic_note")"
 
 # Details. The issue list already carried each description, so the skill gets
 # them here rather than viewing each issue on its own: a summary of what an
