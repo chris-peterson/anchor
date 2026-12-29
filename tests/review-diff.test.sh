@@ -341,7 +341,7 @@ source "$here/../scripts/lib/callout.sh"
 source "$here/../scripts/lib/hints.sh"
 # shellcheck source=../scripts/lib/verdict.sh
 source "$here/../scripts/lib/verdict.sh"
-{ printf '# Batch\n'; anchor_items_box; printf '| # | slug |\n|---|---|\n| 1 | one |\n'; } > "$work/batch-table.md"
+{ printf '# Batch\n'; anchor_items_box ""; printf '| # | slug |\n|---|---|\n| 1 | one |\n'; } > "$work/batch-table.md"
 REVDIFF_STUB_OUTPUT=$'## a.txt:2 (+)\n#1 seeded\n\n## a.txt:1 (+)\nabort'
 o=$(run --previous --annotations "$work/one-note.md")
 [ "$(verdict_of "$o")" = changes-requested ] || fail "in a review of items, a lone abort on an item's file is a note: $o"
@@ -414,13 +414,13 @@ grep -q 'done, nothing to add' "$work/own.context" || fail "--own-context keeps 
 ! grep -q 'Ask a question' "$work/read-off.md" || fail "anchor.hints=false drops the box's prose: $(cat "$work/read-off.md")"
 # shellcheck disable=SC2016
 grep -q '^│ `ZZ`' "$work/read-off.md" || fail "anchor.hints=false keeps the choices: $(cat "$work/read-off.md")"
-anchor_items_box > "$repo/(context).md"
+anchor_items_box "" > "$repo/(context).md"
 : > "$global"
 o=$(GIT_CONFIG_GLOBAL="$global" REVDIFF_STUB_CHOOSE="hide" REVDIFF_STUB_OUTPUT=$'## a.txt:2 (+)\nseeded' run --previous --annotations "$work/one-note.md" 2>/dev/null)
 [ "$(sed -n 's/^REVIEW_HINTS_HIDDEN=//p' <<<"$o")" = true ] || fail "a dismissal in a review of items hides the hints: $o"
-(GIT_CONFIG_GLOBAL="$global" anchor_items_box) > "$work/items-off.md"
+(GIT_CONFIG_GLOBAL="$global" anchor_items_box "") > "$work/items-off.md"
 # shellcheck disable=SC2016
-grep -qF -- '- skip it: say `skip`' "$work/items-off.md" || fail "how to answer an item isn't a hint: $(cat "$work/items-off.md")"
+grep -qF -- '- skip it: say `-` or `skip`' "$work/items-off.md" || fail "how to answer an item isn't a hint: $(cat "$work/items-off.md")"
 rm -f "$repo/(context).md"
 unset REVDIFF_STUB_CHOOSE; REVDIFF_STUB_OUTPUT=""
 ok "revdiff: --own-context keeps the caller's context file and lists (hints).md beside it, and one key hides them all"

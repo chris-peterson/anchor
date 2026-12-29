@@ -39,7 +39,8 @@ Authorship picks where the result goes:
 else.** The user has already read the change in the read pass, and a fix the
 agent drafted ships only if the author takes it. So the items pass diffs from
 the CR head: every line in it is a suggestion, as code, with a 💡 note on it
-saying why. The user skips one by answering `skip` on its note. There is no
+saying why and what it posts as. The user skips one by deleting its note, or
+answering `-` or `skip` on it. There is no
 last look: the CR with someone else's fixes in it is not a change anyone will
 merge (REVIEW-22).
 
@@ -477,16 +478,22 @@ this pass, the merge base for the read pass).
 
 On someone else's CR the pass is the same diff from the CR head (REVIEW-22):
 the drafts in the worktree, each applied item's 💡 note on its drafted lines,
-and none of the CR's own change, which the user read in the read pass.
+and none of the CR's own change, which the user read in the read pass. Each note
+also says what the item becomes if it is kept, and `seed` prints the same as one
+`ITEM_POSTS=<id> <form>` line per item, for the manifest: `suggestion` (a block
+the author can apply), `comment` (the fix in words), or `none`, where no line of
+it is in the CR's diff to post on.
 
 Each item's **sites** are the lines it touches, numbered in the tree as it now
-stands: the first line of each edit for an applied item, or the line the change
-would go on for a proposal. A site without a line is for an item about a file as
+stands: the first line of **every** edit for an applied item, each separate run
+of changed lines in each file, or the line the change would go on for a proposal. A site without a line is for an item about a file as
 a whole; the rest of the placement rules are in
 `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` ("Put each note where the
-reader is already looking"). The script puts one note per item above its first
-site, names the item's other sites at the end of it, and writes `(context).md` at
-the root of the tree with a row per item. A note on a line no change in the pass
+reader is already looking"). The script puts the item's note above its first
+site, a one-line note pointing back at it on each other edit of the fix, and
+writes `(context).md` at the root of the tree with a row per item. An edit with
+no note on it looks like a change someone made rather than one you suggest, so
+`seed` refuses a drafted edit that no site names. A note on a line no change in the pass
 is near, such as a `proposed` item in a file the round didn't edit, goes in
 `(context).md` with an excerpt of its line.
 
@@ -506,8 +513,8 @@ The register is `anchor`'s everywhere: plain words, no loaded framing
 (`${CLAUDE_PLUGIN_ROOT}/guides/loaded-framing.md`), no praise padding.
 
 `ROUND_ERROR` lines name sites revdiff would drop silently (a whole-file note on
-a file the pass doesn't change, a line past the end); fix those sites and seed
-again.
+a file the pass doesn't change, a line past the end), and drafted edits with no
+note on them; fix those sites and seed again.
 
 ## Step 6: Decide each item in revdiff
 
@@ -541,16 +548,20 @@ draft creates. On someone else's CR it is the same: only the suggested fixes.
 since a reviewer who can't tell the change from the agent's suggestion can't
 review either: on your own CR *this diff is only the agent's drafts*, on
 someone else's *this diff is only the fixes the agent
-suggests, not the CR itself; skip one by answering `skip` on its note*.
+suggests, not the CR itself. The edits are in a throwaway copy of the branch, so
+nothing is committed or pushed; the ones you keep become suggestion blocks or
+comments, and you approve their text in the next pass*.
 Then the CR, the round number from round 2 on, its author, the items by status
-(`3 drafted, 2 without code`), and how to answer.
+(`3 drafted, 2 without code`) and, on someone else's CR, what each posts as (its
+`ITEM_POSTS`), and how to answer.
 From round 2 on, add the trend table `review-round.sh trend --ledger
 <ROUND_LEDGER>` prints, one row per finished round. Carry the answer
 key into the reply, since nobody should have to open the table to learn it:
 
-> Answer on each item's note: do nothing to accept it, say what you want
-> instead to edit it, or say `skip` to skip it. Note anywhere else for anything
-> new. A note on a file this pass doesn't change is in `(context).md` instead;
+> Answer on each item's note: do nothing (or say `+`) to accept it, say what you
+> want instead to edit it, or delete the note (`d`) or say `-` to skip it. A fix
+> with several edits has a note on each, and an answer on any of them is for the
+> whole fix. Note anywhere else for anything new. A note on a file this pass doesn't change is in `(context).md` instead;
 > answer it on its row the same way. Ask anything in a note: I answer a question
 > before going on, and a question never posts. Then quit with `q`: the pane
 > counts what your answers decide, and `Z` confirms, `Q` stops the round, and
@@ -583,9 +594,9 @@ the user's questions", below), then act on each decision:
 
 | Decision | Meaning | Act |
 |---|---|---|
-| `keep` | note left as seeded, or answered with a yes (`ok`, `apply`, 👍) | the item stands as it was |
+| `keep` | note left as seeded, or answered with a yes (`+`, `ok`, `apply`, 👍) | the item stands as it was |
 | `change` | anything else written on the note, a row edited, or a note left on a row | do what the text says, which may change the fix, its status, or drop it |
-| `drop` | the note deleted or answered `drop` / `no` / `leave`, or the row deleted | revert it if applied (`review-round.sh revert --id <n>`); nothing else |
+| `drop` | the note on any of its edits deleted, or answered `-` / `drop` / `no` / `leave`, or the row deleted | revert it if applied (`review-round.sh revert --id <n>`); nothing else |
 
 `added` notes are the user's own findings: keep their wording verbatim, decide
 whether each is a fix or a proposal, and treat it as a kept item. `userEdits`

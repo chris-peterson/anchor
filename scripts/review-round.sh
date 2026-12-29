@@ -80,7 +80,14 @@
 # would go on (proposed), numbered in the tree as it now stands; an old-side line
 # is numbered in the pass's base (the CR head, or the merge base). A site with no
 # line is a note on the whole file. A line in a file the pass doesn't change goes
-# in the table instead.
+# in the table instead. An applied item's sites name every edit it makes: the
+# first carries its note, each later one a line pointing back at that note, and
+# `seed --pass items` refuses a drafted edit no note sits on.
+#
+# On someone else's CR `seed --pass items` also says what each item becomes if
+# it is kept, in its note, its row, and an ITEM_POSTS=<id> <form> line:
+# `suggestion` (a block the author can apply), `comment` (the fix in words), or
+# `none` (no line of the CR's diff to post on).
 #
 # The answers file `seed --answers` reads, written by the skill, answers the
 # questions the last pass's notes asked (REVIEW-40), in the order `read` listed
@@ -192,6 +199,110 @@ item_on_head() {
   fi
   rm -f "$idx"
   return "$rc"
+}
+
+# Item <id>'s recorded change as the one run of the CR head's lines a suggestion
+# replaces: sets run_file, run_start, run_end, and run_text. Where it isn't one,
+# returns 1 with the reason in run_why.
+one_run() {
+  local hunks files count a b kept
+  run_why="it depends on another item's edit to the same lines"
+  hunks=$(item_on_head "$1" 0) || return 1
+  files=$(grep -c '^+++ ' <<<"$hunks" || true)
+  count=$(grep -c '^@@ ' <<<"$hunks" || true)
+  if [[ "$files" -ne 1 || "$count" -ne 1 ]]; then
+    run_why="it changes $count hunks across $files file$([[ "$files" == 1 ]] || echo s); a suggestion replaces one run of lines"
+    return 1
+  fi
+  if grep -q '^+++ /dev/null' <<<"$hunks"; then run_why="it deletes a file"; return 1; fi
+  if grep -q '^--- /dev/null' <<<"$hunks"; then run_why="it adds a file"; return 1; fi
+  run_file=$(sed -n 's/^+++ b\///p' <<<"$hunks")
+  read -r a b < <(sed -n 's/^@@ -\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} .*/\1 \3/p' <<<"$hunks")
+  b=${b:-1}
+  run_text=$(awk '/^@@ /{h=1; next} h && /^\+/{print substr($0, 2)}' <<<"$hunks")
+  if [[ "$b" -eq 0 ]]; then
+    # Nothing replaced: anchor on the line the new ones follow, and carry it.
+    if [[ "$a" -eq 0 ]]; then run_why="it inserts above the first line, which has no line to anchor to"; return 1; fi
+    run_start=$a; run_end=$a
+    kept=$(git -C "$root" cat-file -p "$(state head):$run_file" | sed -n "${a}p")
+    run_text=$(printf '%s\n%s' "$kept" "$run_text")
+  else
+    run_start=$a; run_end=$((a + b - 1))
+  fi
+}
+
+# The CR head's lines a comment can sit on, one `<file>\t<from>\t<to>` row per
+# hunk of the CR's own diff. Reads the diff as the forge shows it, context and
+# all, since review-post.sh posts on any line of a hunk.
+cr_diff_lines() {
+  git -C "$root" -c core.quotePath=false diff -M --no-color "$(state diffBase)" "$(state head)" | awk '
+    /^\+\+\+ / { f = substr($0, 5); sub(/\t$/, "", f); sub(/^b\//, "", f); next }
+    /^@@ / {
+      split($3, n, ","); c = substr(n[1], 2) + 0; d = (n[2] == "" ? 1 : n[2] + 0)
+      if (d > 0) print f "\t" c "\t" c + d - 1
+    }'
+}
+
+# Whether lines <from>..<to> of <file> at the CR head sit in one hunk of the CR's
+# diff, read from cr_diff_lines' rows in <rows>.
+on_cr_diff() {
+  awk -F'\t' -v f="$2" -v a="$3" -v b="$4" '$1 == f && a >= $2 && b <= $3 { found = 1; exit } END { exit !found }' "$1"
+}
+
+# What item <id> becomes on someone else's CR if it is kept, as
+# `<form>\t<why>`: a suggestion, a comment, or none where the CR's diff shows no
+# line of it. <marker> and <line> are where its note sits, which is where an item
+# with no change of its own on the head posts.
+posts_as() {
+  local rows="$1" id="$2" status="$3" file="$4" marker="$5" line="$6" hunks f a
+  if [[ "$status" == applied && -s "$dir/items/$id.patch" ]]; then
+    if one_run "$id"; then
+      if on_cr_diff "$rows" "$run_file" "$run_start" "$run_end"; then printf 'suggestion\t\n'; else printf 'none\t\n'; fi
+      return
+    fi
+    if hunks=$(item_on_head "$id" 0); then
+      while IFS=$'\t' read -r f a; do
+        if on_cr_diff "$rows" "$f" "$a" "$a"; then printf 'comment\t%s\n' "${run_why%%;*}"; return; fi
+      done < <(awk '
+        /^\+\+\+ / { f = substr($0, 5); sub(/\t$/, "", f); sub(/^b\//, "", f); next }
+        /^@@ / { split($2, o, ","); print f "\t" substr(o[1], 2) + 0 }' <<<"$hunks")
+      printf 'none\t\n'
+      return
+    fi
+  fi
+  [[ "$marker" == - || -z "$line" ]] || line=$(map_line "$file" "$line")
+  if [[ -n "$line" && "$line" != null ]] && on_cr_diff "$rows" "$file" "$line" "$line"; then
+    printf 'comment\t%s\n' "$([[ "$status" != applied ]] || echo "${run_why%%;*}")"
+  else
+    printf 'none\t\n'
+  fi
+}
+
+# Every run of lines the round's drafts changed that no note in <placed> sits
+# on, as `<file>:<line>` with ` (old side)` for a run that only removes lines. A
+# note sits on the line above its site, so a run is covered from there to its
+# last line. A file the reviewer edited in an earlier pass is left out: an edit
+# of theirs needs no note telling them about it.
+unnoted_runs() {
+  git -C "$root" -c core.quotePath=false diff -U0 --no-color --no-renames "$1" "$2" \
+    | awk -F'\t' -v mine="$dir/user-files" '
+      BEGIN { while ((getline l < mine) > 0) skip[l] = 1 }
+      placed { if ($0 != "") { n++; nf[n] = $1; nm[n] = $2; nl[n] = $3 + 0 }; next }
+      /^--- / { old = substr($0, 5); sub(/\t$/, "", old); sub(/^a\//, "", old); next }
+      /^\+\+\+ / { f = substr($0, 5); sub(/\t$/, "", f); if (f == "/dev/null") f = old; else sub(/^b\//, "", f); next }
+      /^@@ / {
+        if (f in skip) next
+        split($0, h, " "); split(h[2], o, ","); split(h[3], w, ",")
+        a = substr(o[1], 2) + 0; b = (o[2] == "" ? 1 : o[2] + 0)
+        c = substr(w[1], 2) + 0; d = (w[2] == "" ? 1 : w[2] + 0)
+        for (i = 1; i <= n; i++) {
+          if (nf[i] != f) continue
+          if (nm[i] == "file") next
+          if (nm[i] == "-") { if (nl[i] >= a && nl[i] < a + b) next }
+          else if (d > 0 ? (nl[i] >= c - 1 && nl[i] < c + d) : nl[i] == c) next
+        }
+        print f ":" (d > 0 ? c : a " (old side)")
+      }' placed=1 <(printf '%s' "$3") placed=0 -
 }
 
 # The ledger's rounds as a markdown table, one row per round.
@@ -386,8 +497,11 @@ seed)
   set_state from "$from"
   lines="$dir/changed.tsv"
   anchor_items_changed_lines "$root" "$from" "$now" > "$lines"
-  rows=$(jq -r '.items[] | .id as $id | .sites | to_entries[]
-    | [$id, .key, .value.file, (.value.line // ""), (.value.side // "new")] | map(tostring) | join("\u001f")' "$items")
+  # Every item's first site comes before any later one, so where two share a
+  # place it is the later one that goes without a note.
+  rows=$(jq -r '[.items[] | .id as $id | .status as $status | .sites | to_entries[]
+      | {k:.key, row:[$id, .key, $status, .value.file, (.value.line // ""), (.value.side // "new")]}]
+    | sort_by(.k > 0) | .[].row | map(tostring) | join("\u001f")' "$items")
   anchors="$dir/anchors.tsv"; : > "$anchors"
   errors=()
   # Each note's place in the diff, as `<file>\t<marker>\t<line>\t<id>` lines.
@@ -396,9 +510,8 @@ seed)
   placed=""
   # A unit separator, not a tab: tabs are IFS whitespace, so an empty line field
   # would collapse into the next one.
-  while IFS=$'\x1f' read -r iid k file line side; do
+  while IFS=$'\x1f' read -r iid k status file line side; do
     [[ -n "$iid" ]] || continue
-    # Only an item's first site gets a note; the rest are named in it.
     if [[ -z "$line" && "$k" == 0 ]] && ! anchor_items_file_changed "$lines" "$file"; then
       errors+=("#$iid $file: not changed in this review, so a note on the whole file has nowhere to show; give it a line")
       continue
@@ -408,39 +521,84 @@ seed)
     elif ! at=$(anchor_items_anchor "$lines" "$root" "$now" "$file" "$line" "$side"); then
       errors+=("#$iid $file:$line: $at"); continue
     fi
+    # An item's first site gets its note. A later site of a drafted fix gets a
+    # pointer to that note, so no edit in the diff is there unexplained; a later
+    # site of an item with no code is only named in the note.
+    noted=0
+    [[ "$k" != 0 ]] || noted=1
+    [[ "$k" == 0 || "$status" != applied ]] || ! anchor_items_file_changed "$lines" "$file" || noted=1
     # A note on an unchanged line of an unchanged file goes to the table, not the diff.
-    if [[ "$k" == 0 ]] && { [[ "$at" != " "$'\t'* ]] || anchor_items_file_changed "$lines" "$file"; }; then
+    if [[ "$noted" == 1 ]] && { [[ "$at" != " "$'\t'* ]] || anchor_items_file_changed "$lines" "$file"; }; then
       other=$(awk -F'\t' -v p="$file"$'\t'"$at" '$1 "\t" $2 "\t" $3 == p { print $4; exit }' <<<"$placed")
-      if [[ -n "$other" ]]; then
+      if [[ -n "$other" && "$k" != 0 ]]; then
+        noted=0
+      elif [[ -n "$other" ]]; then
         errors+=("#$iid $file${line:+:$line}: shares its note's place with #$other, and revdiff keeps one note per place; move one")
         continue
+      else
+        placed+="$file"$'\t'"$at"$'\t'"$iid"$'\n'
       fi
-      placed+="$file"$'\t'"$at"$'\t'"$iid"$'\n'
     fi
-    printf '%s\t%s\t%s\t%s\n' "$iid" "$k" "$file" "$at" >> "$anchors"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$iid" "$k" "$noted" "$file" "$at" >> "$anchors"
   done <<<"$rows"
+  # A drafted edit with no note reads as a change someone made, not a fix the
+  # agent suggests.
+  if [[ "$pass" == items ]]; then
+    while IFS= read -r run; do
+      [[ -z "$run" ]] || errors+=("$run: drafted with no note on it; add the line to the sites of the item it belongs to")
+    done < <(unnoted_runs "$from" "$now" "$placed")
+  fi
   if [[ ${#errors[@]} -gt 0 ]]; then
     for e in "${errors[@]}"; do echo "ROUND_ERROR=$e"; done
     exit 65
   fi
 
+  # On someone else's CR nothing here is committed: say what each item becomes.
+  posts="$dir/posts.tsv"; : > "$posts"
+  if [[ "$pass" == items && "$(state place)" == worktree ]]; then
+    cr_diff_lines > "$dir/cr-lines.tsv"
+    while IFS=$'\x1f' read -r iid status; do
+      [[ "$status" == applied || "$status" == proposed ]] || continue
+      IFS=$'\x1f' read -r file marker line < <(awk -F'\t' -v id="$iid" '$1 == id && $2 == 0 { print $4 "\037" $5 "\037" $6; exit }' "$anchors")
+      printf '%s\t%s\n' "$iid" "$(posts_as "$dir/cr-lines.tsv" "$iid" "$status" "$file" "$marker" "$line")" >> "$posts"
+    done < <(jq -r '.items[] | "\(.id)\u001f\(.status)"' "$items")
+  fi
+
   # The notes, in revdiff's markdown and as JSON to compare the returned set
-  # against. One note per item, on its first site; the rest are named in it, since
-  # a note at every site multiplies what the reviewer has to read.
-  jq -n --slurpfile it "$items" --rawfile a "$anchors" '
+  # against. An item's first site carries the whole note, and each other edit of
+  # its fix one line pointing back at it: every edit says which item it is, and
+  # the reason is read once.
+  jq -n --slurpfile it "$items" --rawfile a "$anchors" --rawfile p "$posts" '
     def status_tag: {applied:"", proposed:" · proposed", issue:" · proposed: file an issue", leave:" · proposed: leave it"}[.status];
     ($a | split("\n") | map(select(length > 0) | split("\t")
-      | {id:(.[0]|tonumber), k:(.[1]|tonumber), file:.[2], marker:.[3], line:(if .[4] == "" then null else (.[4]|tonumber) end)})) as $anchors
-    | [$it[0].items[] as $i
-       | ($anchors | map(select(.id == $i.id)) | sort_by(.k) | first) as $s
-       | select($s != null)
+      | {id:(.[0]|tonumber), k:(.[1]|tonumber), noted:(.[2] == "1"), file:.[3], marker:.[4],
+         line:(if .[5] == "" then null else (.[5]|tonumber) end)})) as $anchors
+    | ($p | split("\n") | map(select(length > 0) | split("\t") | {key:.[0], value:{as:.[1], why:(.[2] // "")}}) | from_entries) as $posts
+    | def fate($i): $posts["\($i.id)"] as $f
+        | if $f == null then ""
+          elif $f.as == "none" then "\n\nThe change request'"'"'s diff shows no line of this, so it can'"'"'t post there. Keep it and the agent offers to file an issue."
+          else "\n\nKeep it and it goes to the author as "
+            + (if $f.as == "suggestion" then "a suggestion block they can apply"
+               elif $i.status == "applied" then "a comment describing the fix, not a suggestion block, since " + $f.why
+               else "a comment" end)
+            + ". You approve the exact text in the next pass." end;
+      [$it[0].items[] as $i
+       | ($anchors | map(select(.id == $i.id and .noted)) | sort_by(.k)) as $mine
+       | select(($mine | length) > 0)
+       | $mine[] as $s
        | ((if $i.from == "you" then "" else "💡 " end) + "#\($i.id) \($i.slug) · \($i.severity)" + ($i | status_tag)
           + (if $i.from == "you" then " · your note" else "" end)) as $head
-       | ($i.sites[1:] | map("\(.file)\(if .line then ":\(.line)" else "" end)")) as $also
+       | ($i.sites | map("\(.file)\(if .line then ":\(.line)" else "" end)")) as $at
+       | ($at[1:]) as $also
        | {id:$i.id, file:$s.file, line:$s.line,
           side:(if $s.marker == "-" then "old" else "new" end), marker:$s.marker,
-          body:($head + "\n" + $i.reason
-                + (if ($also | length) > 0 then "\n\nAlso: " + ($also | join(", ")) + "." else "" end))}]
+          body:(if $s.k > 0 then
+                  $head + " · edit \($s.k + 1) of \($at | length)\nPart of the fix noted at \($at[0]). An answer here is for the whole fix."
+                else
+                  $head + "\n" + $i.reason
+                  + (if ($also | length) > 0 then "\n\nAlso: " + ($also | join(", ")) + "." else "" end)
+                  + fate($i)
+                end)}]
   ' > "$dir/notes.json"
   # A note in a file the pass doesn't change leaves the diff for the table, since
   # revdiff would open that file in full to show it (UX-10). It still posts on its
@@ -479,7 +637,8 @@ the items pass, which shows only the drafted fixes."
     [[ "$n_yours" == 0 ]] || yours=" ($n_yours from your notes)"
     about="**This diff is only the fixes \`/anchor:review\` suggests, not the change request itself.**
 It starts from the change request's head, so the author's change isn't shown again: every line
-here is a suggestion. Each has a 💡 note saying why.
+here is a suggestion, made in a throwaway copy of the branch. None of it is committed or pushed.
+Each edit has a 💡 note saying why, and what it posts as if you keep it.
 $n_items item$plural for you$yours: $n_applied with a suggested fix, $(( n_items - n_applied )) without code.
 What you keep posts on the change request as a suggestion or a comment for its author to
 take or leave, and only once you approve the exact text."
@@ -528,13 +687,14 @@ Ask a question in a note." \
         "$threads" >> "$root/$TABLE"
     fi
   else
-    jq -r '.items[] | "| \(.id) | \(.slug) | \(.severity) | \({applied:"in the diff", proposed:"proposed", issue:"file an issue", leave:"leave it"}[.status]) | \(.finding | gsub("\\|"; "\\|") | gsub("\n"; " ")) |"' "$items" \
+    jq -r --rawfile p "$posts" '($p | split("\n") | map(select(length > 0) | split("\t") | {key:.[0], value:.[1]}) | from_entries) as $posts
+      | .items[] | "| \(.id) | \(.slug) | \(.severity) | \({applied:"in the diff", proposed:"proposed", issue:"file an issue", leave:"leave it"}[.status])\({suggestion:", posts as a suggestion block", comment:", posts as a comment", none:", nowhere to post"}[$posts["\(.id)"] // ""] // "") | \(.finding | gsub("\\|"; "\\|") | gsub("\n"; " ")) |"' "$items" \
       | anchor_items_table "${title:-Review of a change request}" "$about
 This file, \`(context).md\`, is the guide to the review; it leaves the tree when
 the review closes.
 $where
 
-$(anchor_items_box)
+$(anchor_items_box "$(anchor_delete_note_key)")
 " \
         "| # | slug | severity | proposal | finding |" > "$root/$TABLE"
   fi
@@ -566,6 +726,7 @@ $(anchor_items_box)
   echo "NOTES=$dir/notes.md"
   echo "TABLE=$root/$TABLE"
   echo "NOTE_COUNT=$(jq length "$dir/notes.json")"
+  awk -F'\t' '{ print "ITEM_POSTS=" $1 " " $2 }' "$posts"
   echo "ANSWER_COUNT=$(if [[ -n "$answers" ]]; then jq '.answers | length' "$answers"; else echo 0; fi)"
   echo "ROUND_FROM=$from"
   ;;
@@ -580,6 +741,7 @@ read)
   : > "$dir/user-edits.patch"
   if [[ "$now" != "$(state lastTree)" ]]; then
     git -C "$root" diff --binary --no-renames "$(state lastTree)" "$now" > "$dir/user-edits.patch"
+    [[ -n "$dry" ]] || git -C "$root" -c core.quotePath=false diff --name-only --no-renames "$(state lastTree)" "$now" >> "$dir/user-files"
   fi
   table_lines=""
   [[ -f "$root/$TABLE" ]] && table_lines=$(cat "$root/$TABLE")
@@ -686,33 +848,15 @@ suggest)
   need_dir
   [[ -n "$id" && -n "$forge" ]] || { echo "review-round.sh suggest needs --id and --forge" >&2; exit 64; }
   [[ -s "$dir/items/$id.patch" ]] || die "item $id has no recorded change"
-  not_one() { echo "SUGGESTIBLE=0"; echo "SUGGEST_REASON=$1"; exit 0; }
-  head_sha=$(state head)
-  hunks=$(item_on_head "$id" 0) || not_one "it depends on another item's edit to the same lines"
-  files=$(grep -c '^+++ ' <<<"$hunks" || true)
-  count=$(grep -c '^@@ ' <<<"$hunks" || true)
-  [[ "$files" -eq 1 && "$count" -eq 1 ]] || not_one "it changes $count hunks across $files files; a suggestion replaces one run of lines"
-  grep -q '^+++ /dev/null' <<<"$hunks" && not_one "it deletes a file"
-  grep -q '^--- /dev/null' <<<"$hunks" && not_one "it adds a file"
-  file=$(sed -n 's/^+++ b\///p' <<<"$hunks")
-  read -r a b < <(sed -n 's/^@@ -\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} .*/\1 \3/p' <<<"$hunks")
-  b=${b:-1}
-  new_text=$(awk '/^@@ /{h=1; next} h && /^\+/{print substr($0, 2)}' <<<"$hunks")
-  if [[ "$b" -eq 0 ]]; then
-    # Nothing replaced: anchor on the line the new ones follow, and carry it.
-    [[ "$a" -gt 0 ]] || not_one "it inserts above the first line, which has no line to anchor to"
-    start=$a; end=$a
-    kept=$(git -C "$root" cat-file -p "$head_sha:$file" | sed -n "${a}p")
-    new_text=$(printf '%s\n%s' "$kept" "$new_text")
-  else
-    start=$a; end=$((a + b - 1))
+  if ! one_run "$id"; then
+    echo "SUGGESTIBLE=0"; echo "SUGGEST_REASON=$run_why"; exit 0
   fi
   case "$forge" in
     github) fence='```suggestion' ;;
-    gitlab) fence="\`\`\`suggestion:-$((end - start))+0" ;;
+    gitlab) fence="\`\`\`suggestion:-$((run_end - run_start))+0" ;;
     *) echo "review-round.sh: unknown forge: $forge" >&2; exit 64 ;;
   esac
-  jq -cn --arg f "$file" --argjson s "$start" --argjson e "$end" --arg t "$new_text" --arg fence "$fence" \
+  jq -cn --arg f "$run_file" --argjson s "$run_start" --argjson e "$run_end" --arg t "$run_text" --arg fence "$fence" \
     '{file:$f, startLine:$s, endLine:$e, side:"new", block:($fence + "\n" + $t + "\n```")}' \
     | sed 's/^/SUGGESTION=/'
   echo "SUGGESTIBLE=1"

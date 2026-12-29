@@ -698,10 +698,15 @@ ready.
   be written as code, critical or suggestion, and shall record each drafted
   item's change on its own, so that one item can be reverted without the others.
   A draft is not kept until the user keeps it (REVIEW-20, REVIEW-21).
-- **[REVIEW-20]** Before the review opens, the system shall seed one note for
+- **[REVIEW-20]** Before the review opens, the system shall seed a note for
   every item, on its first site and naming its other sites, headed with the
   item's id, slug, and severity and,
-  for an unapplied item, its status, and shall write a table of the items beside
+  for an unapplied item, its status, and on each other edit of a drafted fix a
+  one-line note naming the item and pointing at the first. It shall refuse to
+  open an items pass holding a drafted edit with no note on it, naming the edit's
+  line, a file the user edited in an earlier pass aside: an edit nothing explains
+  reads as a change someone made rather than one the agent suggests. It shall
+  write a table of the items beside
   the diff that is never committed. It shall refuse to open a review over a note
   revdiff would drop, so that a missing note always means the user removed it.
   The round shall be reviewed in up to two passes: on the first round, the
@@ -721,9 +726,10 @@ ready.
   its pass doesn't change goes in the table with an excerpt of that line (UX-10).
 - **[REVIEW-21]** When the review closes, the system shall read each item's fate
   from its note: left as seeded or answered with a yes (`ok`, `yes`, `apply`,
-  👍) keeps it, deleted or answered with a drop word (`drop`, `ignore`,
-  `leave`, `no`) drops and reverts it, and anything else written on it changes
-  it. An answer is read where the note sat, whether or not it kept the item's
+  👍, or a bare `+`) keeps it, deleted or answered with a drop word (`drop`,
+  `ignore`, `leave`, `no`, or a bare `-`) drops and reverts it, and anything else
+  written on it changes it. Where a fix has a note on each of its edits, an
+  answer on any of them shall be for the whole fix. An answer is read where the note sat, whether or not it kept the item's
   header. A deleted row drops the item, and an edited or annotated row changes
   it. A file the user edited from inside the review shall be kept as the user's
   own fix.
@@ -734,7 +740,13 @@ ready.
   it maps to in the CR head. The items pass shall diff from the CR head, so it
   shows the drafted fixes as code and none of the CR's own change, each with
   its item's note headed 💡 on its drafted lines, and the review shall not
-  show the change with the fixes in it. The user has read the change in the read pass, so showing it
+  show the change with the fixes in it. Each item's note and row shall say what
+  the item posts as if it is kept: a suggestion block, a comment (for a fix, with
+  the reason it can't be a block), or nothing, where the CR's diff shows no line
+  of it. The table shall say that the edits are in a copy of the branch and none
+  is committed or pushed. A diff of edits looks like work done on the author's
+  branch, so a reviewer who isn't told otherwise can't tell a proposal from a
+  push. The user has read the change in the read pass, so showing it
   again buries the suggestions, and a note revdiff places on a line the diff
   doesn't change is one the reviewer can pass without seeing; a fix ships only
   if the author takes it, so the CR with the fixes in it is not a change anyone
@@ -2168,8 +2180,10 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   question in a note, its `ZZ` done with nothing to add and its `ZQ` stopping
   the review. A review of items (a batch, a round's items pass) shall carry
   one box for both kinds: answer each item on its note
-  (accept it by doing nothing, edit it by saying what they want instead, skip
-  it by saying `skip`) and note anywhere else to add something new; and `q`
+  (accept it by doing nothing or saying `+`, edit it by saying what they want
+  instead, skip it by saying `-` or `skip`, or in an items pass, where a deleted
+  note drops its item, by deleting the note, with the key revdiff binds to that)
+  and note anywhere else to add something new; and `q`
   alone in the done section, done then confirm (DIFF-51), since the confirm
   dialog asks. A reply review (DIFF-37) shall put its table of replies between
   the size and the box.
@@ -2805,8 +2819,8 @@ govern what the user must have read before that happens.
 - **[CONFIRM-12]** When a batch review closes, the system shall decide each
   item's outcome deterministically in a script: an item left as it was is kept,
   an item whose file the reviewer edited publishes their text verbatim, an item
-  whose note is answered with a drop word (`drop`, `no`, `skip`) or whose row
-  was deleted is dropped, one answered with a yes (`ok`, `lgtm`, 👍) is kept,
+  whose note is answered with a drop word (`drop`, `no`, `skip`, `-`) or whose row
+  was deleted is dropped, one answered with a yes (`ok`, `lgtm`, 👍, `+`) is kept,
   and an item carrying any other new or edited note is redrafted into a further
   round. Kept and edited items publish only on an `approved` review (DIFF-42);
   on `changes-requested` every item not dropped goes into the further round.

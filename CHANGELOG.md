@@ -7,8 +7,13 @@
 - **`/anchor:issue` writes epics.** Give it a GitLab epic (its URL, or `group&1`), or ask for a new one in a group, and it drafts, reviews, backs up, and writes the epic, with the group's labels. Before, an epic opened for review as an issue, in a file named `group&1.issue.md`; it's now `group&1.epic.md`, or `group.new-epic.md` for a new one. A batch can hold epics beside issues. An epic's milestone, assignees, and dates are left as they are. On GitHub, an issue whose type is `Epic` is reviewed as an epic, and a new one is filed with that type where the repo has it. An epic on GitLab can't take a local screenshot, since GitLab's API uploads files to projects only.
 - **`/anchor:backlog` lists epics.** Beside your issues it now shows the epics assigned to you and the ones your issues belong to, each with how much of it is closed, and suggests closing an epic whose issues are all done. On GitLab it looks in the project's group and the groups above it. A GitHub epic used to be ranked as an issue to start on, and no longer is.
 
+### Changed
+
+- **A quicker way to answer an item in a review.** In `/anchor:review`'s items pass and in a batch, a note answered with a bare `+` keeps its item and a bare `-` skips it, beside the words that already did. Deleting an item's note in the items pass has always skipped it; the Review box now says so and names the key.
+
 ### Fixed
 
+- **`/anchor:review` says that its edits are suggestions, and what each one becomes.** On someone else's change request, the items pass shows the suggested fixes as a diff, which looked like edits made to the author's branch. A fix that touched several places had a note on the first only, so the rest had nothing explaining them. Every suggested edit now has a note. An item's note says whether keeping it posts a suggestion block or a comment, or that the change request's diff has no line to post it on, and that you approve the text in the next pass. The guide beside the diff says that nothing is committed or pushed.
 - **`/anchor:backlog` can survey a self-hosted GitLab project from any checkout.** Named from a GitHub checkout, or from one on another GitLab, the project failed with a 401: the signed-in user was looked up on the checkout's host, or gitlab.com, instead of the project's.
 
 ## 2.4.2

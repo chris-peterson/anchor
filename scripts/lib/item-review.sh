@@ -167,9 +167,9 @@ ANCHOR_ITEMS_JQ='
     if $row == null then "drop" elif $feedback then "change" else $otherwise end;
   def answerwords: ascii_downcase | gsub("^\\s+"; "") | gsub("[\\s.!]+$"; "");
   def dropword: IN("drop", "ignore", "leave", "leave it", "skip", "no", "nope", "reject",
-                   "wontfix", "won\u0027t fix", "-1", "\ud83d\udc4e", ":thumbsdown:", "\u274c");
+                   "wontfix", "won\u0027t fix", "-", "-1", "\ud83d\udc4e", ":thumbsdown:", "\u274c");
   def keepword: IN("ok", "okay", "yes", "y", "apply", "keep", "lgtm", "sure", "fine",
-                   "+1", "\ud83d\udc4d", ":thumbsup:", "\u2705", "ship it", "do it");
+                   "+", "+1", "\ud83d\udc4d", ":thumbsup:", "\u2705", "ship it", "do it");
   # A question is for the agent, whoever the reviewer meant it for: the agent
   # answers it before the review goes on, and it is never a finding (REVIEW-40).
   def asks: gsub("`[^`]*`"; "") | test("\\?(\\s|$)");

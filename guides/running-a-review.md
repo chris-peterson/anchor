@@ -51,7 +51,7 @@ file, or a row in `(context).md`, sends them off to find the code it means.
 
 | The note is about | It goes |
 | --- | --- |
-| a change | on its first changed line; its other sites are named in that note |
+| a change | on its first changed line; its other sites are named in that note, and in a review round each other edit of a drafted fix carries a one-line note pointing back at it |
 | something the reviewer asked | on the line they asked it on, unless the answer is a change |
 | a file as a whole: added, deleted, or renamed with nothing to point at | on the file |
 | the resource a file stands for in a batch: an issue, a CR, a thread reply | on the file |

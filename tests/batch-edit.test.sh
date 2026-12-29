@@ -145,7 +145,7 @@ grep -q 'is the guide to the' "$table" || fail "the table says it is the guide, 
 # shellcheck disable=SC2016
 ! grep -q '← prev' "$table" || fail "the keys are (hints).md's, not the table's: $(cat "$table")"
 # shellcheck disable=SC2016
-grep -qF -- '- skip it: say `skip`' "$table" || fail "the box says how to skip an item: $(cat "$table")"
+grep -qF -- '- skip it: say `-` or `skip`' "$table" || fail "the box says how to skip an item: $(cat "$table")"
 sed -n '/^╭─ Review /,/^╰/p' "$table" | grep -qF "Answer each item on its note:" || fail "the box says how to answer an item: $(cat "$table")"
 # shellcheck disable=SC2016
 sed -n '/^╭─ Review /,/^╰/p' "$table" | grep -qF '`q`   done, then confirm' || fail "the box says the dialog confirms: $(cat "$table")"

@@ -24,7 +24,7 @@ mkdir -p "$work/bin"
 cat > "$work/bin/revdiff" <<'EOF'
 #!/usr/bin/env bash
 [ "${1:-}" != --version ] || { echo "version: ${REVDIFF_STUB_VERSION:-v1.14.0}"; exit 0; }
-[ "${1:-}" = --dump-keys ] && printf '%s\n' 'map ] next_hunk' 'map [ prev_hunk' 'map a confirm' 'map A annotate_file'
+[ "${1:-}" = --dump-keys ] && printf '%s\n' 'map ] next_hunk' 'map [ prev_hunk' 'map a confirm' 'map A annotate_file' 'map x delete_annotation'
 exit 0
 EOF
 chmod +x "$work/bin/revdiff"
@@ -134,7 +134,8 @@ grep -qx '## a.txt:10 ( )' "$notes" || fail "item 3 sits above line 11, near the
 grep -qx '💡 #3 rename-ten · important · proposed' "$notes" || fail "a proposal's header names its status"
 grep -qx '💡 #1 upper-two · nit' "$notes" || fail "an applied item's header carries no status"
 grep -qx 'Also: c.txt.' "$notes" || fail "an item's other sites are named in its one note: $(cat "$notes")"
-! grep -q '^## c.txt' "$notes" || fail "a later site gets no note of its own: $(cat "$notes")"
+! grep -q '^## c.txt' "$notes" || fail "a later site in a file the pass doesn't change gets no note of its own: $(cat "$notes")"
+! grep -q 'goes to the author' "$notes" || fail "a round on your own CR posts nothing, so no note says it will: $(cat "$notes")"
 table="$root/(context).md"
 grep -qx '| 1 | upper-two | nit | in the diff | Line 2 reads \\| better upper |' "$table" || fail "table row 1: $(cat "$table")"
 grep -qx '| 3 | rename-ten | important | proposed | Line 10 should be renamed |' "$table" || fail "table row 3"
@@ -151,8 +152,11 @@ boxed "$table" | grep -qF -- 'Answer each item on its note:' \
   || fail "the items pass says how to answer an item: $(cat "$table")"
 [[ "$(val ROUND_FROM "$o")" == "$head" ]] || fail "the items pass diffs from the CR head: $o"
 # shellcheck disable=SC2016
-sed -n '/^╭─ Review /,/^╰/p' "$table" | grep -qF -- '- skip it: say `skip`' \
-  || fail "the Review box says how to skip an item: $(cat "$table")"
+boxed "$table" | grep -qF -- '- skip it: delete the note (`x`), or say `-` or `skip`' \
+  || fail "the Review box says how to skip an item, naming the key bound to deleting a note: $(cat "$table")"
+# shellcheck disable=SC2016
+boxed "$table" | grep -qF -- '- accept it: do nothing, or say `+`' \
+  || fail "the Review box says how to accept an item: $(cat "$table")"
 # shellcheck disable=SC2016
 boxed "$table" | grep -qF -- '`q` done, then confirm' \
   || fail "the Review box says how to finish: $(cat "$table")"
@@ -188,6 +192,19 @@ o=$(round_cmd seed --dir "$dir" --pass items --items "$bad" || true)
 round_cmd seed --dir "$dir" --pass items --items "$items" >/dev/null
 ok "seed: a note revdiff would drop is refused before the review opens"
 
+# Every drafted edit has a note on it: one no item's sites name is refused, so
+# the reviewer never meets an edit nobody explains.
+jq '.items |= map(select(.id != 2))' "$items" > "$bad"
+o=$(round_cmd seed --dir "$dir" --pass items --items "$bad" || true)
+[[ "$(val ROUND_ERROR "$o")" == "a.txt:9: drafted with no note on it; add the line to the sites of the item it belongs to" ]] \
+  || fail "a drafted edit with no note should be refused by its line: $o"
+echo '{"items": []}' > "$bad"
+o=$(round_cmd seed --dir "$dir" --pass items --items "$bad" || true)
+[[ "$(val ROUND_ERROR "$o")" == *"a.txt:2: drafted with no note"*"a.txt:9: drafted with no note"* ]] \
+  || fail "drafted edits with no item at all should be refused too: $o"
+round_cmd seed --dir "$dir" --pass items --items "$items" >/dev/null
+ok "seed: a drafted edit no note sits on is refused"
+
 # ============================ read =======================================
 
 # The reviewer keeps item 1, edits item 2's note, deletes item 3's note, and
@@ -215,6 +232,11 @@ jq '[.[] | {body, target:"line", file, startLine:.line, endLine:.line, side}]
 o=$(round_cmd read --dir "$dir" --returned "$returned.words")
 [[ "$(val DROP "$o")" == 1 && "$(val KEEP "$o")" == "2,3" && "$(val ADDED "$o")" == 0 ]] \
   || fail "answer words: $o"
+jq '[.[] | {body, target:"line", file, startLine:.line, endLine:.line, side}]
+    | map(if (.body | startswith("💡 #1")) then .body += "\n-" elif (.body | startswith("💡 #2")) then .body += "\n+" else . end)' \
+  "$dir/notes.json" > "$returned.signs"
+o=$(round_cmd read --dir "$dir" --returned "$returned.signs")
+[[ "$(val DROP "$o")" == 1 && "$(val KEEP "$o")" == "2,3" && -z "$(val CHANGE "$o")" ]] || fail "a bare - drops and a bare + keeps: $o"
 ok "read: a note answered with drop drops its item, and one answered with a yes keeps it"
 
 # A note that asks something is a question for the agent, wherever it sits: on
@@ -375,7 +397,18 @@ jq -r .body <<<"$n2" | grep -q '^The rest are words\.' || fail "the note says wh
 jq -r '.[] | select(.id == 6) | .body' "$dir/notes.json" | head -1 | grep -q '^💡 #6 ask · suggestion · proposed$' \
   || fail "a proposal is headed 💡 too: $(cat "$dir/notes.json")"
 grep -q 'This diff is only the fixes' "$root/(context).md" || fail "the table says the diff is only the suggestions: $(cat "$root/(context).md")"
-grep -q '| 2 | spell-out | suggestion | in the diff |' "$root/(context).md" || fail "the table marks a fix as in the diff: $(cat "$root/(context).md")"
+{ grep -q '| 1 | two-lines | suggestion | in the diff, posts as a suggestion block |' "$root/(context).md" \
+  && grep -q '| 2 | spell-out | suggestion | in the diff, nowhere to post |' "$root/(context).md"; } \
+  || fail "the table says what a fix posts as: $(cat "$root/(context).md")"
+grep -q 'None of it is committed or pushed' "$root/(context).md" || fail "the table says the edits are nobody's branch: $(cat "$root/(context).md")"
+[[ "$(val ITEM_POSTS "$o")" == $'1 suggestion\n2 none\n6 comment' ]] || fail "seed says what each item posts as: $o"
+[[ "$(jq -r .body <<<"$n1")" == *$'\nKeep it and it goes to the author as a suggestion block they can apply. You approve the exact text in the next pass.' ]] \
+  || fail "a one-run fix says it becomes a suggestion block: $n1"
+# The CR's diff shows lines 2 to 8, so a fix to 9 and 10 has no line to post on.
+[[ "$(jq -r .body <<<"$n2")" == *"diff shows no line of this, so it can't post there."* ]] \
+  || fail "a fix off the CR's diff says it can't post: $n2"
+[[ "$(jq -r '.[] | select(.id == 6) | .body' "$dir/notes.json")" == *$'\nKeep it and it goes to the author as a comment. '* ]] \
+  || fail "a proposal says it becomes a comment: $(cat "$dir/notes.json")"
 # shellcheck disable=SC2016
 grep -q 'only once you approve the exact text' "$root/(context).md" \
   || fail "a round on someone else's CR posts nothing unapproved: $(cat "$root/(context).md")"
@@ -383,7 +416,7 @@ grep -q 'only once you approve the exact text' "$root/(context).md" \
 GIT_CONFIG_GLOBAL="$work/hints-off" git config --global anchor.hints false
 GIT_CONFIG_GLOBAL="$work/hints-off" round_cmd seed --dir "$dir" --pass items --items "$wt_items" --title "Review of #9: Theirs" >/dev/null
 # shellcheck disable=SC2016
-grep -qF -- '- skip it: say `skip`' "$root/(context).md" || fail "how to answer an item stays with the hints off: $(cat "$root/(context).md")"
+grep -qF -- '- skip it: ' "$root/(context).md" || fail "how to answer an item stays with the hints off: $(cat "$root/(context).md")"
 grep -q '^╭─ Review ' "$root/(context).md" || fail "the round keeps the Review box: $(cat "$root/(context).md")"
 ok "seed: on someone else's CR the items pass shows only the suggested fixes, each with a 💡 note saying why"
 
@@ -414,11 +447,32 @@ if ! { [[ "$(val REVERTED "$o")" == 2 && ! -e "$dir/items/2.patch" ]] && grep -q
 fi
 ok "read: a kept 💡 note keeps its item, and dropping one reverts its draft alone"
 
-printf 'more\n' >> "$root/b.txt"; sed -i.bak 's/^line 1$/line one/' "$root/a.txt"; rm -f "$root/a.txt.bak"
+printf 'more\n' >> "$root/b.txt"; sed -i.bak 's/^line 7$/line seven/' "$root/a.txt"; rm -f "$root/a.txt.bak"
 round_cmd record --dir "$dir" --id 3 >/dev/null
 o=$(round_cmd suggest --dir "$dir" --id 3 --forge github)
 [[ "$(val SUGGESTIBLE "$o")" == 0 ]] || fail "a two-file fix is not a suggestion: $o"
 ok "suggest: a fix across files stays a thread"
+
+# A fix in several places: its first edit carries the reason, and each other one
+# a line pointing back, so every edit has a note and answers for the whole fix.
+jq '.items |= (map(select(.id != 2)) + [{id:3, slug:"two-files", severity:"suggestion", status:"applied", finding:"Two files",
+  reason:"They go together.", sites:[{file:"a.txt", line:9}, {file:"b.txt", line:2}]}])' "$wt_items" > "$work/wt-multi.json"
+o=$(round_cmd seed --dir "$dir" --pass items --items "$work/wt-multi.json")
+[[ "$(val NOTE_COUNT "$o")" == 4 ]] || fail "each edit of a fix has a note: $o"
+[[ "$(jq -r '[.[] | select(.id == 3) | .file] | join(" ")' "$dir/notes.json")" == "a.txt b.txt" ]] || fail "one on each file: $(cat "$dir/notes.json")"
+[[ "$(jq -r '[.[] | select(.id == 3)][1].body' "$dir/notes.json")" == $'💡 #3 two-files · suggestion · edit 2 of 2\nPart of the fix noted at a.txt:9. An answer here is for the whole fix.' ]] \
+  || fail "a later edit points at the note with the reason: $(cat "$dir/notes.json")"
+[[ "$(val ITEM_POSTS "$o")" == *"3 comment"* ]] || fail "a fix in two files posts as a comment: $o"
+[[ "$(jq -r '[.[] | select(.id == 3)][0].body' "$dir/notes.json")" == *"as a comment describing the fix, not a suggestion block, since it changes 2 hunks across 2 files."* ]] \
+  || fail "and says why: $(cat "$dir/notes.json")"
+jq '[.[] | {body, target:"line", file, startLine:.line, endLine:.line, side}]' "$dir/notes.json" > "$returned.multi"
+o=$(round_cmd read --dir "$dir" --returned "$returned.multi")
+[[ "$(val KEEP "$o")" == "1,6,3" ]] || fail "every note left alone keeps the fix: $o"
+o=$(round_cmd read --dir "$dir" --returned <(jq 'map(select(.file != "b.txt"))' "$returned.multi"))
+[[ "$(val DROP "$o")" == 3 && "$(val KEEP "$o")" == "1,6" ]] || fail "deleting the note on any edit drops the whole fix: $o"
+o=$(round_cmd read --dir "$dir" --returned <(jq 'map(if .file == "b.txt" then .body += "\nuse a constant" else . end)' "$returned.multi"))
+[[ "$(val CHANGE "$o")" == 3 ]] || fail "an answer on any edit is for the whole fix: $o"
+ok "seed: every edit of a fix has a note, and an answer on any of them is for the whole fix"
 
 round_cmd finish --dir "$dir" >/dev/null
 [[ ! -e "$root" ]] || fail "finish should remove the worktree"
@@ -443,6 +497,7 @@ jq -n '{items:[
   {id:1, slug:"near", severity:"suggestion", status:"proposed", finding:"f", reason:"About line 7.", sites:[{file:"app.sh", line:7}]},
   {id:2, slug:"far", severity:"suggestion", status:"proposed", finding:"g", reason:"About line 18.", sites:[{file:"app.sh", line:18}]},
   {id:3, slug:"whole", severity:"suggestion", status:"proposed", finding:"h", reason:"About other.sh.", sites:[{file:"other.sh"}]},
+  {id:5, slug:"drafts", severity:"suggestion", status:"applied", finding:"j", reason:"The edits.", sites:[{file:"app.sh", line:5}, {file:"app.sh", line:30}]},
   {id:4, slug:"elsewhere", severity:"suggestion", status:"proposed", finding:"i", reason:"About untouched.sh.", sites:[{file:"untouched.sh", line:2}]}]}' > "$work/far-items.json"
 o=$(round_cmd seed --dir "$fdir" --pass items --items "$work/far-items.json")
 fnotes=$(val NOTES "$o"); ftable="$far/(context).md"
@@ -456,12 +511,12 @@ row4=$(grep -n '^| 4 ' "$ftable" | cut -d: -f1)
 jq --argjson n "$row4" '[.[] | {body, target:(if .line == null then "file" else "line" end), file, startLine:.line, endLine:.line, side}]
     + [{body:"drop", target:"line", file:"(context).md", startLine:$n, endLine:$n, side:"new"}]' "$fdir/notes.json" > "$work/far-returned.json"
 o=$(round_cmd read --dir "$fdir" --returned "$work/far-returned.json")
-[[ "$(val DROP "$o")" == 4 && "$(val KEEP "$o")" == "1,2,3" ]] || fail "an unchanged file's item is answered on its row: $o"
+[[ "$(val DROP "$o")" == 4 && "$(val KEEP "$o")" == "1,2,3,5" ]] || fail "an unchanged file's item is answered on its row: $o"
 jq '[.[] | {body, target:(if .line == null then "file" else "line" end), file, startLine:.line, endLine:.line, side}]' "$fdir/notes.json" > "$work/far-kept.json"
 o=$(round_cmd read --dir "$fdir" --returned "$work/far-kept.json")
-[[ "$(val KEEP "$o")" == "1,2,3,4" ]] || fail "an item in the table left alone is kept, not read as a deleted note: $o"
+[[ "$(val KEEP "$o")" == "1,2,3,5,4" ]] || fail "an item in the table left alone is kept, not read as a deleted note: $o"
 [[ "$(jq '.items[] | select(.id == 4) | .notes[0].crLine' "$(val ROUND_READ "$o")")" == 1 ]] \
-  || fail "an unchanged file's item still posts on its own line: $(jq -c '.items[3].notes' "$(val ROUND_READ "$o")")"
+  || fail "an unchanged file's item still posts on its own line: $(jq -c '.items[4].notes' "$(val ROUND_READ "$o")")"
 round_cmd finish --dir "$fdir" >/dev/null
 ok "a note stays on its line or its file, and one in an unchanged file goes to the table and is answered on its row"
 

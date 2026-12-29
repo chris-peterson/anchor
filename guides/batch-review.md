@@ -84,7 +84,7 @@ learn it:
 
 > Each item is a file: current text on the left, proposed on the right, with a
 > note on it. Answer on its note: do nothing to accept it, say what you want
-> instead to have it redrafted, or say `skip` to skip it. When you're done, quit
+> instead to have it redrafted, or say `-` or `skip` to skip it. When you're done, quit
 > with `q`: the pane counts what your answers decide, and `Z` confirms, `Q`
 > stops with nothing published, and Esc goes back to your answers.
 
@@ -124,7 +124,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/batch-edit.sh" read --dir <BATCH_DIR> --retu
 | `keep` | left the item as it was, or answered a note with a yes (`ok`, `lgtm`, 👍) | publish the proposed text |
 | `edited` | edited the item's file | publish their text verbatim, without redrafting or re-presenting it |
 | `change` | left any other note on the file or its row, edited the row, or broke the header | redraft from `notes` and `rowNotes` (or `fieldsError`); it goes into the next round |
-| `drop` | answered a note with `drop`, `no`, or `skip`, or deleted the row | nothing publishes for it |
+| `drop` | answered a note with `-`, `drop`, `no`, or `skip`, or deleted the row | nothing publishes for it |
 
 Each entry carries `body`, a file holding the final text below any header, and
 `fields`, the header parsed into an object. Publish from those. A seeded note
