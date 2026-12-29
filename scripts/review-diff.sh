@@ -65,8 +65,11 @@ set -euo pipefail
 
 # Context flags, accepted anywhere in the argv:
 #   --repo <path>  retargets the git range / review onto a checkout other than
-#     the cwd repo (see scripts/lib/resolve-context.sh). The --files mode takes
-#     absolute paths, so this is only meaningful for the git-range modes.
+#     the cwd repo (see scripts/lib/resolve-context.sh). A --files review reads
+#     its two files from the absolute paths it is given, and takes from the
+#     checkout the repo it is labeled with: without --repo, a draft for another
+#     repo opens under the name of the one the session is in. A caller with no
+#     checkout to name passes `--detail repo=<name>` instead.
 #   --path <p>  a path for --local to stage, repeatable, resolved against the repo
 #     root. Only these are staged: a whole-tree add would pull a session sharing
 #     the checkout into this review (see scripts/lib/stage-paths.sh).
@@ -887,17 +890,23 @@ review_items=""
 # What a host titles the review with (DIFF-25d), so one waiting review can be told
 # from another without opening it. The project is the repo under review, except
 # that a batch is laid out in a scratch repo with no origin, where it is the repo
-# the batch was asked for from. A title that already says "Review of", or opens on
-# this project's own `<project>#<number>`, isn't said twice.
+# the batch was asked for from, and that a --files review takes the repo its
+# caller names, since a draft can be for a repo with no checkout here. A title
+# that already says "Review of", or opens on this project's own
+# `<project>#<number>` or `<project>: `, isn't said twice.
 review_host_label() {
-  local project subject="$review_title"
-  if [[ -n "$review_items" ]] && ! git remote get-url origin >/dev/null 2>&1; then
+  local project="" subject="$review_title"
+  [[ "$review_subject" != files ]] \
+    || project=$(jq -r 'first(.[] | select(.label == "repo") | .value) // ""' <<<"$review_details_json")
+  if [[ -n "$project" ]]; then :
+  elif [[ -n "$review_items" ]] && ! git remote get-url origin >/dev/null 2>&1; then
     project=$(cd "$caller_dir" && anchor_repo_name 2>/dev/null)
   else
     project=$(anchor_repo_name 2>/dev/null)
   fi
   subject="${subject#Review of }"
   if [[ -n "$project" && "$subject" == "$project"[#!]* ]]; then subject="${subject#"$project"}"; fi
+  [[ -z "$project" ]] || subject="${subject#"$project: "}"
   subject="${project:+$project: }review${subject:+: $subject}"
   printf '%s' "${subject//[[:cntrl:]]/ }"
 }

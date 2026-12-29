@@ -116,6 +116,10 @@ behavior, not an independent authority — review them against the source.
   the target repo, where a path relative to the invocation names nothing, and a
   helper that loses one partway has already done the work before it: a commit
   pushed, a CR merged.
+- **[TARGET-13]** Where a skill reviews a draft for a repo other than the working
+  directory's, it shall tell the review which repo the draft is for. A review
+  labeled with the session's repo asks the user to approve text under the wrong
+  project's name, and a user who believes the label rejects a draft they wanted.
 
 ### COMMIT — Commit
 
@@ -1880,9 +1884,10 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-25d]** The system shall hand the host a one-line label for the review,
   `<project>: review: <subject>`, and a zellij pane shall take it as its name.
   The project is the repo under review, or, for a batch laid out in a scratch
-  repo, the repo the batch was asked for from. The subject is the review's
+  repo, the repo the batch was asked for from, or, for a drafted file, the repo
+  its caller names. The subject is the review's
   title, without a leading `Review of` or this project's own name before a
-  `#<number>` or `!<number>`. A user running several sessions can have several
+  `#<number>`, `!<number>`, or `: `. A user running several sessions can have several
   reviews waiting, and a name they share says neither which project one belongs
   to nor what it asks them to read.
 - **[DIFF-25e]** Where a click outside the review can hide it while it is still
@@ -2155,7 +2160,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-40]** Where a `diff` review's context file states what quitting does,
   the system shall put where the change sits (the repo and the base, as links;
   the repo named as `origin` names it, else for the main checkout, never for a
-  linked worktree's directory, which is named for the worktree)
+  linked worktree's directory, which is named for the worktree; a repo the
+  caller names that isn't the checkout's goes without a link, since the only one
+  at hand is another project's)
   and the change's size directly under the title, the base as `@` and its
   link; then the instructions, in one Review box drawn in solid lines with its
   name in the top edge and a blank line on either side, holding the ways of

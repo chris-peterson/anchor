@@ -14,6 +14,7 @@
 ### Fixed
 
 - **`/anchor:review` says that its edits are suggestions, and what each one becomes.** On someone else's change request, the items pass shows the suggested fixes as a diff, which looked like edits made to the author's branch. A fix that touched several places had a note on the first only, so the rest had nothing explaining them. Every suggested edit now has a note. An item's note says whether keeping it posts a suggestion block or a comment, or that the change request's diff has no line to post it on, and that you approve the text in the next pass. The guide beside the diff says that nothing is committed or pushed.
+- **A review of a draft for another repo is labeled with that repo.** From a session in one repo, a change request description, an issue, or release notes for another could open under the session repo's name, so it looked like the wrong thing to approve. `/anchor:prepare-review` and `/anchor:release` now tell the review which repo it's for, and an issue's review no longer puts the session repo in the pane's name or links to it.
 - **`/anchor:backlog` can survey a self-hosted GitLab project from any checkout.** Named from a GitHub checkout, or from one on another GitLab, the project failed with a 401: the signed-in user was looked up on the checkout's host, or gitlab.com, instead of the project's.
 
 ## 2.4.2
