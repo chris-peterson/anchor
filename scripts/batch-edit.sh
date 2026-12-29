@@ -25,6 +25,7 @@
 #               "proposed": "<file holding the drafted text>",
 #               "summary": "<one line for the table>",
 #               "url": "<where the item lives on the web; omit for a new item>",
+#               "from": "you" (the text is the reviewer's own words, so its note opens 👤),
 #               "notes": [{"line": <n>, "body": "<context for this review only>"},
 #                         {"body": "<a note on the whole file>"}]}]}
 # An id is any one line of text other than `#`, unique in the batch; a `|` in it
@@ -255,7 +256,7 @@ start)
        | ($i.id | tostring) as $id
        | (if $id | test("^[0-9]+$") then "#" + $id else $id end) as $name
        | (if $titles[$i.file] != "" then $titles[$i.file] else ($i.summary // $i.file) end) as $label
-       | ("🤖 " + (if $label == $id then $name else "\($name) · \($label)" end)
+       | ((if $i.from == "you" then "👤 " else "🤖 " end) + (if $label == $id then $name else "\($name) · \($label)" end)
           + (if $i.url then "\n\($i.url)" else "" end)
           + (if ($i.file | kind_of) == "comments" and ($headers | index($i.file)) != null
              then "\nNo note posts. The text below `---` posts as-is, unless edits are requested during this pass." else "" end)) as $head
@@ -313,11 +314,12 @@ read)
   # Each item's final text, split into its header fields and body where it was
   # seeded with a header.
   texts="[]"
+  commentfiles=$(jq -c "$KINDS_JQ"'[.items[].file | select(kind_of == "comments")] - .headers' "$dir/batch.json")
   n=$(jq '.items | length' "$dir/batch.json")
   for ((i = 0; i < n; i++)); do
     file=$(jq -r --argjson i "$i" '.items[$i].file' "$dir/batch.json")
     final="$root/$file"
-    present=1 edited=0 fields="null" body="" ferr=""
+    present=1 edited=0 fields="null" body="" ferr="" written=""
     if [[ ! -f "$final" ]]; then
       present=0
     else
@@ -334,12 +336,17 @@ read)
         fi
       else
         cp "$final" "$body"
+        # The general comment, the one comment with no header: what the reviewer
+        # typed around its placeholder.
+        if [[ "$edited" == 1 ]] && jq -e --arg f "$file" 'index($f)' <<<"$commentfiles" >/dev/null; then
+          written=$(grep -vE '^<!-- .* -->$' "$final" || true)
+        fi
       fi
     fi
     texts=$(jq -c --arg f "$file" --argjson p "$present" --argjson e "$edited" --argjson fl "$fields" \
-      --arg b "$body" --arg ferr "$ferr" \
+      --arg b "$body" --arg ferr "$ferr" --arg w "$written" \
       '. + [{file:$f, present:($p == 1), edited:($e == 1), fields:$fl,
-             body:(if $b == "" then null else $b end), fieldsError:(if $ferr == "" then null else $ferr end)}]' <<<"$texts")
+             body:(if $b == "" then null else $b end), written:$w, fieldsError:(if $ferr == "" then null else $ferr end)}]' <<<"$texts")
   done
 
   jq -n \
@@ -371,7 +378,10 @@ read)
            edited:$t.edited, fields:$t.fields, body:$t.body, fieldsError:$t.fieldsError}
         | .decision = if ($answers | any(.verdict == "drop")) then "drop" else decision(if $t.present then .row else null end;
                                (.notes | length > 0) or (.rowNotes | length > 0) or .rowEdited or (.fieldsError != null);
-                               if .edited then "edited" else "keep" end) end],
+                               # A general comment that asks something or runs past one line may be
+                               # for the agent rather than the author, so it is asked about (REVIEW-43).
+                               if .edited and ($t.written | asks or (split("\n") | map(select(test("\\S"))) | length > 1)) then "clarify"
+                               elif .edited then "edited" else "keep" end) end],
        general: ([$tnotes[] | select(.rowId == null) | .body]
                  + [$all[] | .file as $f | select($f == null or (($f != $tname) and (($files | index($f)) == null))) | .body])}
     # A question is for the agent to answer before anything goes on, never
@@ -381,18 +391,20 @@ read)
     | .general |= map(select(asks | not))
   ' > "$dir/read.json"
   echo "BATCH_READ=$dir/read.json"
-  anchor_items_decisions "$dir/read.json" keep edited change drop
+  anchor_items_decisions "$dir/read.json" keep edited clarify change drop
   jq -r '"GENERAL=\(.general|length)", "QUESTIONS=\(.questions|length)"' "$dir/read.json"
   ;;
 
 # What `read` would decide, counted for the review's confirm dialog (DIFF-51):
-# an item kept or edited in its file goes out as it stands (accept), one with
+# an item kept or edited in its file goes out as it stands (accept), a general
+# comment the agent asks about first is counted apart (clarify), one with
 # feedback is redrafted (edit), a dropped one is skipped, and a note off every
 # item is something new. `read` writes only what a later `read` writes over.
 tally)
   need_dir
   bash "${BASH_SOURCE[0]}" read --dir "$dir" --returned "$returned" >/dev/null
   jq -r '"TALLY_ACCEPT=\([.items[] | select(.decision == "keep" or .decision == "edited")] | length)",
+         "TALLY_CLARIFY=\([.items[] | select(.decision == "clarify")] | length)",
          "TALLY_EDIT=\([.items[] | select(.decision == "change")] | length)",
          "TALLY_SKIP=\([.items[] | select(.decision == "drop")] | length)",
          "TALLY_NEW=\(.general | length)"' "$dir/read.json"

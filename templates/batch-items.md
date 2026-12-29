@@ -152,6 +152,8 @@ reach the batch.
   this pass), so nothing else in the file is (REVIEW-42).
 - **Current text**: none; a comment is new.
 - **`id`**: `<n>`, the finding's number.
+- **`from`**: `you` where the comment is the user's own note, so its opening note
+  is marked 👤 and not 🤖.
 - **`url`**: the CR's web URL.
 - **Notes**: a file-level note quoting the lines it sits on, so the comment is
   read beside the code. `batch-edit.sh` ends the item's opening note with the
@@ -161,16 +163,20 @@ reach the batch.
   it goes into the next batch as a `change`, redrafted at the new site, since a
   suggestion block replaces the lines it is anchored to.
 
-## Overall comment
+## General comment
 
 Used by `review` beside its review comments, as the one place the user writes
-an overall comment if they want one. The agent never drafts it: an overall read,
+a general comment if they want one. The agent never drafts it: an overall read,
 a summary, or a verdict is the reviewer's to give.
 
-- **File**: `comments/overall.md`, a new file holding one line, the placeholder
-  `<!-- Write an overall comment below to post one; leave this file as it is to post none. -->`.
-- **`id`**: `overall`.
+- **File**: `comments/general.md`, a new file holding one line, the placeholder
+  `<!-- Write a comment below to post it on the change request as a whole; leave this file as it is to post none. If it asks something or runs past one line, the agent checks what you meant before anything posts. -->`.
+- **`id`**: `general`.
 - **`url`**: the CR's web URL.
+- **`from`**: `you` where it is seeded with a note the user left.
+- **Read back**: one line comes back `edited`. A question, or more than one line,
+  comes back `clarify`: nothing in the batch posts until the user says what they
+  meant (REVIEW-43).
 - **Publish**: the item's `body` with the placeholder line taken out, as the
   findings file's `summary`. Left as it is, or empty once the placeholder is out,
   nothing posts.

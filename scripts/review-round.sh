@@ -567,9 +567,12 @@ seed)
   # The notes, in revdiff's markdown and as JSON to compare the returned set
   # against. An item's first site carries the whole note, and each other edit of
   # its fix one line pointing back at it: every edit says which item it is, and
-  # the reason is read once.
+  # the reason is read once. revdiff's annotation list shows a note's opening and
+  # cuts the rest, so a header holds only what sets this note apart: the slug and
+  # a plain suggestion's severity are the table's.
   jq -n --slurpfile it "$items" --rawfile a "$anchors" --rawfile p "$posts" '
-    def status_tag: {applied:"", proposed:" · proposed", issue:" · proposed: file an issue", leave:" · proposed: leave it"}[.status];
+    def status_tag: {applied:null, proposed:"proposed", issue:"file an issue", leave:"leave it"}[.status];
+    def tags: map(select(. != null)) | if length > 0 then "(" + join(", ") + ") " else "" end;
     ($a | split("\n") | map(select(length > 0) | split("\t")
       | {id:(.[0]|tonumber), k:(.[1]|tonumber), noted:(.[2] == "1"), file:.[3], marker:.[4],
          line:(if .[5] == "" then null else (.[5]|tonumber) end)})) as $anchors
@@ -586,16 +589,19 @@ seed)
        | ($anchors | map(select(.id == $i.id and .noted)) | sort_by(.k)) as $mine
        | select(($mine | length) > 0)
        | $mine[] as $s
-       | ((if $i.from == "you" then "" else "💡 " end) + "#\($i.id) \($i.slug) · \($i.severity)" + ($i | status_tag)
-          + (if $i.from == "you" then " · your note" else "" end)) as $head
+       | ((if $i.from == "you" then "👤 " else "💡 " end) + "#\($i.id) ") as $id
+       | ($id + (if $s.k > 0 then ["\($s.k + 1)/\($i.sites | length)"]
+                 else [(if $i.severity == "suggestion" then null else $i.severity end), ($i | status_tag)] end | tags)) as $head
        | ($i.sites | map("\(.file)\(if .line then ":\(.line)" else "" end)")) as $at
+       # Where the first note shows, as the list names it.
+       | ($mine[0] | "\(.file | split("/") | last)\(if .line then ":\(.line)" else "" end)") as $first
        | ($at[1:]) as $also
-       | {id:$i.id, file:$s.file, line:$s.line,
+       | {id:$i.id, title:"\($id)\($i.slug)", head:$head, file:$s.file, line:$s.line,
           side:(if $s.marker == "-" then "old" else "new" end), marker:$s.marker,
           body:(if $s.k > 0 then
-                  $head + " · edit \($s.k + 1) of \($at | length)\nPart of the fix noted at \($at[0]). An answer here is for the whole fix."
+                  $head + "Same fix as \($first).\nAn answer here is for the whole fix."
                 else
-                  $head + "\n" + $i.reason
+                  $head + $i.reason
                   + (if ($also | length) > 0 then "\n\nAlso: " + ($also | join(", ")) + "." else "" end)
                   + fate($i)
                 end)}]
@@ -712,8 +718,8 @@ $(anchor_items_box "$(anchor_delete_note_key)")
   if [[ -s "$dir/far.jsonl" ]]; then
     jq -rs '"## Notes on unchanged files",
       "These concern files this pass doesn'"'"'t change, so they are here rather than in the diff, which would show each file in full. Answer each on its row above.",
-      (.[] | "### \(.body | split("\n")[0]) at `\(.file):\(.line + 1)`", (.excerpt | rtrimstr("\n")),
-             (.body | split("\n")[1:] | join("\n")))' "$dir/far.jsonl" >> "$root/$TABLE"
+      (.[] | . as $n | "### \(.title) at `\(.file):\(.line + 1)`", (.excerpt | rtrimstr("\n")),
+             (.body | ltrimstr($n.head)))' "$dir/far.jsonl" >> "$root/$TABLE"
   fi
   cp "$root/$TABLE" "$dir/table.seeded"
   # The table sits in the user's checkout for the round, so git leaves it out of
@@ -771,7 +777,7 @@ read)
     --arg hasedits "$([[ -s "$dir/user-edits.patch" ]] && echo 1 || echo 0)" "$ANCHOR_ITEMS_JQ"'
     def num: if . == null then null else (ltrimstr("#") | tonumber? // null) end;
     def numrows: rowmap | map(.id |= num) | map(select(.id != null));
-    def tag: (.body | split("\n")[0] | capture("^(💡 )?#(?<n>[0-9]+) ") | .n | tonumber)? // null;
+    def tag: (.body | split("\n")[0] | capture("^((💡|👤) )?#(?<n>[0-9]+) ") | .n | tonumber)? // null;
     ($table0 | numrows) as $r0 | ($table | numrows) as $r1
     | ($table | split("\n")) as $tl
     | ($ret | map(select(.file != $tname))) as $codenotes

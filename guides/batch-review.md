@@ -123,6 +123,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/batch-edit.sh" read --dir <BATCH_DIR> --retu
 | --- | --- | --- |
 | `keep` | left the item as it was, or answered a note with a yes (`ok`, `lgtm`, 👍) | publish the proposed text |
 | `edited` | edited the item's file | publish their text verbatim, without redrafting or re-presenting it |
+| `clarify` | wrote a question or more than one line in `comments/general.md` | publish nothing in the batch until you've asked what they meant (REVIEW-43) |
 | `change` | left any other note on the file or its row, edited the row, or broke the header | redraft from `notes` and `rowNotes` (or `fieldsError`); it goes into the next round |
 | `drop` | answered a note with `-`, `drop`, `no`, or `skip`, or deleted the row | nothing publishes for it |
 

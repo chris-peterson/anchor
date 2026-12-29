@@ -143,8 +143,8 @@ preview=$(bash "$review_post_sh" --preview --findings "$loose" --diff "$diffp")
 [[ "$preview" == *"Inline threads (2)"* ]] || fail "preview: expected 2 inline threads"
 [[ "$preview" == *"src/cache.js:42"* ]]    || fail "preview: missing the single-line anchor"
 [[ "$preview" == *"src/flag.js:10-14"* ]]  || fail "preview: missing the multi-line range"
-[[ "$(sed -n '/^## Overall comment/,/^## /p' <<<"$preview")" != *"Nothing covers"* ]] \
-  || fail "preview: a finding with no line must not fold into the overall comment: $preview"
+[[ "$(sed -n '/^## General comment/,/^## /p' <<<"$preview")" != *"Nothing covers"* ]] \
+  || fail "preview: a finding with no line must not fold into the general comment: $preview"
 grep -q '^## Not posted: no line to anchor to (2)' <<<"$preview" || fail "preview: the unanchored findings are listed as not posted: $preview"
 grep -q '^- src/legacy.js: Reads as dead code now.' <<<"$preview" || fail "preview: an unanchored finding is named with its file: $preview"
 ok "preview: anchors what it can, and lists what has no line as not posted (REVIEW-08)"
@@ -179,10 +179,10 @@ ok "GitHub: batches the review into one submission (REVIEW-12)"
 [[ "$(jq -r '.comments[1].line' "$PAYLOAD_LOG")" == 14 ]] || fail "GitHub: multi-line line should be the last"
 ok "GitHub: never records a verdict, and maps old/new onto LEFT/RIGHT"
 
-# The review body is the reviewer's overall comment, byte for byte (REVIEW-14).
+# The review body is the reviewer's general comment, byte for byte (REVIEW-14).
 [[ "$(jq -r '.body' "$PAYLOAD_LOG")" == "$(jq -r .summary "$findings")" ]] \
-  || fail "GitHub: the review body is not the reviewer's overall comment: $(jq -r .body "$PAYLOAD_LOG")"
-ok "GitHub: the posted overall comment is the reviewer's, verbatim (REVIEW-14)"
+  || fail "GitHub: the review body is not the reviewer's general comment: $(jq -r .body "$PAYLOAD_LOG")"
+ok "GitHub: the posted general comment is the reviewer's, verbatim (REVIEW-14)"
 
 # --- GitHub: --index posts exactly one finding -------------------------------
 reset_logs

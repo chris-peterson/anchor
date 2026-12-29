@@ -32,14 +32,16 @@ one:
 | --- | --- | --- |
 | 🤖 | the agent describing: context on its own change, the answer to a reviewer's note, what a batch item is | `lib/change-notes.sh` (`--notes`), `review-reply.sh`, `batch-edit.sh` |
 | 💡 | a suggested action for the human: an item to keep or drop, a comment to post | `review-round.sh` |
+| 👤 | the reviewer's own words, shown back to them: a read-pass note turned into an item, a comment they wrote on its way to posting, what a reply answers | `review-round.sh`, `batch-edit.sh`, `review-reply.sh` |
 
-A note from the user's own words (a read-pass note turned into an item) carries
-neither. revdiff's global marker is off (`--annotation-marker=`), since it is
-one marker for every note and these are two kinds. The marker is display only: a reviewer's answer comes back without a
-leading 🤖, and a 💡 item is still read by its `#<id>`.
+revdiff's global marker is off (`--annotation-marker=`), since it is
+one marker for every note and these are three kinds. The marker is display only: a reviewer's answer comes back without a
+leading 🤖, and a 💡 or 👤 item is still read by its `#<id>`.
 
 A 💡 note reads the way a reviewer writes a comment on a forge: *Suggest X so
-that Y*. Its code isn't in the note, where it renders badly; on someone else's
+that Y*, straight after its number. Its slug and severity are in the table, and
+the note names a severity only when it is critical: revdiff's list of notes cuts
+each one short, so what every note repeats hides what each one says. Its code isn't in the note, where it renders badly; on someone else's
 CR it reaches the user in the batch of comments that will post, as the forge's
 suggestion block.
 

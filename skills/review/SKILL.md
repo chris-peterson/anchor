@@ -438,8 +438,8 @@ quality raised them. Give each:
   when you'd let it land as is.
 
 The user's notes from the read pass are items like any other, marked
-`"from": "you"`: the items pass labels each one *your note*, so the user can
-tell their own from the agents'.
+`"from": "you"`: the items pass opens each one with 👤 rather than `💡`, so the
+user can tell their own from the agents'.
 
 **Draft every item's fix** that can be written as code, critical or
 suggestion. A draft is not a decision: the items pass shows each one on its own
@@ -490,7 +490,7 @@ of changed lines in each file, or the line the change would go on for a proposal
 a whole; the rest of the placement rules are in
 `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` ("Put each note where the
 reader is already looking"). The script puts the item's note above its first
-site, a one-line note pointing back at it on each other edit of the fix, and
+site, a short note pointing back at it on each other edit of the fix, and
 writes `(context).md` at the root of the tree with a row per item. An edit with
 no note on it looks like a change someone made rather than one you suggest, so
 `seed` refuses a drafted edit that no site names. A note on a line no change in the pass
@@ -503,7 +503,9 @@ it becomes what posts. Write it as the thing the reviewer would type:
 - **Suggest X so that Y**, the way a reviewer writes a comment on a forge: the
   change, then what it buys. *"Suggest keeping the tenant in the cache key so
   that two tenants can't share an entry"*, not *"cache key changed"*. The `💡`
-  the note opens with is the script's; don't type one.
+  and number the note opens with are the script's; don't type them. The reason
+  follows on the same line, and revdiff's list of notes cuts it off after about
+  50 characters, so put what the fix does first.
 - **For a proposal, say what the change would touch**: this line, this function,
   or callers in other files. That is most of the decision.
 - **Ask when it is a question**, and point at the alternative in one clause when
@@ -731,7 +733,7 @@ change a line, or asks what a line means, and it sits on that line. Nothing
 else posts: not a summary of the review, not praise, not *lgtm* or *I agree
 with X*, not a note that a thread was addressed. The litmus test is whether
 there is a line of the CR's diff to anchor it to; with none, it doesn't post.
-An overall comment is the user's to write, if they want one, in the batch
+A general comment is the user's to write, if they want one, in the batch
 below; the agent never drafts it.
 
 Write the kept items that clear the bar into `FINDINGS_PATH` (its shape is in
@@ -756,7 +758,7 @@ Step 8), in id order, each at the line it maps to in the CR head:
 - **An added note** posts verbatim at its `crLine` with `side` set to its
   `crSide`, `origin: "reviewer"`. A question isn't one: the read keeps it out of
   `added`, and it was answered, not posted. One the user left in `(context).md` rather
-  than on a line is theirs: offer it as their overall comment in the batch,
+  than on a line is theirs: offer it as their general comment in the batch,
   seeded with their words, rather than posting it as a finding.
 - **`issue` and `leave` items** don't post. Offer `/anchor:issue` for each
   `issue` item, seeded with its reason.
@@ -798,13 +800,15 @@ The findings file entries use the DIFF contract's comment shape:
 
 If no comment cleared the bar, there is nothing to approve: report the review
 as local and stop. Otherwise lay out the batch with one **Review comment** item
-per comment and the **Overall comment** item, in the shapes
+per comment and the **General comment** item, in the shapes
 `${CLAUDE_PLUGIN_ROOT}/templates/batch-items.md` gives, and open it as the
 guide describes (`--skill review`, title `Comments on <CR_REF>: <CR_TITLE>`).
+Mark an item whose words are the user's (`origin: "reviewer"`, or a kept item
+with `"from": "you"`) `"from": "you"`, so its note opens 👤 and not 🤖.
 The manifest says these are the comments that will post on the CR, one file
 each: its `posts-on` line says where it posts, and the text below `---` is what
 posts, as-is unless edits are requested during this pass. No note posts: every
-note in the batch is context for the user (REVIEW-42). `comments/overall.md` is where the user writes an overall
+note in the batch is context for the user (REVIEW-42). `comments/general.md` is where the user writes a general
 comment if they want one; nothing posts there otherwise.
 
 Read the answer back as the guide says, answering its `questions` first
@@ -816,8 +820,14 @@ Read the answer back as the guide says, answering its `questions` first
   for the next batch, since a suggestion block replaces the lines it sits on. `change` redrafts it into another
   batch, with the kept ones held until that batch is approved too: approval of
   one batch is not approval of the next.
-- The overall item's `body`, with the placeholder line out, is `summary`; left
+- The general item's `body`, with the placeholder line out, is `summary`; left
   as it is, `summary` stays empty.
+- `CLARIFY=general` means the user wrote a question or more than one line there,
+  which may be meant for you rather than the author. Post nothing in the batch
+  yet. Quote what they wrote and ask with `AskUserQuestion` (header `General`):
+  **Post as written**, **It's for you** (act on it, or answer it as below, and
+  leave `summary` empty), or **Some of each** (they name what posts). Their own
+  words post once they've said so; anything you reword goes into another batch.
 - `rejected` posts nothing: report the review as local (REVIEW-10), say where
   the findings file is, and finish the batch.
 
@@ -830,7 +840,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-post.sh" --post \
 ```
 
 Everything posts at once: on GitHub as one batched review, on GitLab as one
-thread per comment, then the overall comment where the user wrote one.
+thread per comment, then the general comment where the user wrote one.
 `POST_ERROR=head-moved` means the author pushed while the review was open:
 report both SHAs and offer to re-run from Step 1, and never re-anchor by
 guessing. `POST_ERROR=unanchored` names a comment with no line that reached the
@@ -918,17 +928,38 @@ work as it is: say what it reported in one line and go on.
 
 ## Step 10: Report
 
-**After a post.** One line per finding: `#N <file:line> — suggestion posted` or
-`— thread posted`, whether the user's overall comment posted, and the CR URL.
-Name what did not post: dropped items, `leave` items, findings with no line to
-sit on, and issues filed. Close by naming the
-verdict as the user's to record:
+Report the outcome, never the bookkeeping. The Review status section, the
+ledger, the worktree, `(context).md`, and the cleanup in Step 9 are the skill's
+own, and a line about one tells the user nothing they can act on (REVIEW-41).
+Mention one only where it failed and the user has to do something about it.
+
+**After a post.** The comments are the review: they ask the author for changes,
+and the CR is now with the author. Say that, link the CR, and list what posted,
+one line each, `#N <file:line>` and what it asks for, with the general comment
+where there was one:
 
 ```text
-Comments posted. Recording a verdict is yours:
-  gh pr review <n> --approve          # or --request-changes
-  glab mr approve <iid>
+Sent <author> 5 comments on <CR_REF>, 3 of them suggestions they can apply.
 ```
+
+Then name only what the user might not expect: a kept item that couldn't post
+and why, or an issue filed (its link). They dropped the dropped ones themselves.
+
+Don't suggest approving a CR you just asked for changes on, and don't say that
+changes weren't requested: to the user, they were. The forge's own *changes
+requested* state is a separate setting this skill never touches (REVIEW-13). It
+matters only where a `critical` comment posted, since comments alone may not
+stop a merge; then add one line:
+
+```text
+These are comments, so they may not block the merge. To block it, choose Request changes on the CR's page.
+```
+
+**When nothing was there to post.** Say the review found nothing to send, and
+that approving is theirs, with the one command for this forge: `gh pr review <n>
+--approve` or `glab mr approve <iid>`. Where the user declined to post kept
+comments, say they stayed local and where they are (REVIEW-10), and leave the
+approval out.
 
 **After a self-review.** The user watched every round happen, so report only
 what they couldn't see (REVIEW-41), in at most three lines:

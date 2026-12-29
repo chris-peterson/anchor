@@ -642,7 +642,7 @@ ready.
   belongs to: a line of the CR head on the new side, a line of the CR base on the
   old side, whichever pass the note was left in.
 - **[REVIEW-09]** The system shall obtain the user's approval of the exact text
-  of every comment, and of the overall comment where the user wrote one, before
+  of every comment, and of the general comment where the user wrote one, before
   posting any of them, as a batch review (one file per comment) however few
   there are, and shall never print the comments in the reply and ask whether to
   post them all or one at a time. A reply holding the comments is scrollback the
@@ -658,8 +658,13 @@ ready.
   single forge submission where the forge provides one, and where the forge
   refuses a write partway shall post the rest one named comment at a time.
 - **[REVIEW-13]** The system shall not record a forge review verdict — approving
-  or requesting changes as a CR state — and shall report that act as the user's,
-  naming the invocation.
+  or requesting changes as a CR state. Where the review posted comments, the
+  system shall report them as the changes the user asked the author for, shall
+  not suggest approving, and shall raise the forge's own state only where a
+  critical comment posted, as the user's to set. Where the review found nothing
+  to post, it shall name the command that approves. Told that they haven't
+  requested changes just after sending some, a user can't tell what the review
+  did.
 - **[REVIEW-14]** The system shall build the previewed text and the posted text
   from one findings document through one code path, so that what the user
   approved is what lands.
@@ -703,10 +708,14 @@ ready.
   item's change on its own, so that one item can be reverted without the others.
   A draft is not kept until the user keeps it (REVIEW-20, REVIEW-21).
 - **[REVIEW-20]** Before the review opens, the system shall seed a note for
-  every item, on its first site and naming its other sites, headed with the
-  item's id, slug, and severity and,
-  for an unapplied item, its status, and on each other edit of a drafted fix a
-  one-line note naming the item and pointing at the first. It shall refuse to
+  every item, on its first site and naming its other sites, opening with the
+  item's id and running straight into its reason, and on each other edit of a
+  drafted fix a short note with the item's id, which edit of how many it is, and
+  the line the first note shows on. Between the id and the reason a note shall
+  carry only what sets it apart: a severity other than suggestion, and an
+  unapplied item's status. revdiff's annotation list shows the opening of each
+  note and cuts the rest, so a slug and a severity repeated down it push out the
+  reasons the reviewer is scanning for; the table holds both. It shall refuse to
   open an items pass holding a drafted edit with no note on it, naming the edit's
   line, a file the user edited in an earlier pass aside: an edit nothing explains
   reads as a change someone made rather than one the agent suggests. It shall
@@ -724,7 +733,8 @@ ready.
   read it again to find the two lines this round changed. Each pass's table
   shall open by saying whether its diff is the
   change as written or the agent's drafts alone. An item drafted from a
-  note the user left in the read pass shall say so in its note. A draft read inside a
+  note the user left in the read pass shall be told from the agent's by its
+  note's marker (UX-13). A draft read inside a
   large CR's diff is hard to tell from the change it comments on, so each item is
   decided before the change is judged as it will land. A note on a line of a file
   its pass doesn't change goes in the table with an excerpt of that line (UX-10).
@@ -926,10 +936,10 @@ ready.
 - **[REVIEW-39]** The system shall post a comment only where it asks the author
   to change a line or to explain one, anchored to that line (REVIEW-08). It
   shall not draft or post a summary of the review, praise, agreement with
-  another reviewer, *lgtm*, or any comment with no line to sit on. An overall
+  another reviewer, *lgtm*, or any comment with no line to sit on. A general
   comment is the user's to write: the batch of comments (REVIEW-09) shall hold a
-  place for one, which posts as the user wrote it and posts nothing left as it
-  was. A comment the author can't act on costs them the time to read it, under
+  place for one, which posts as the user wrote it (REVIEW-43) and posts nothing
+  left as it was. A comment the author can't act on costs them the time to read it, under
   the user's name.
 - **[REVIEW-40]** When a review pass or batch closes with a note from the user
   that asks something (a `?` ending a sentence anywhere in it, outside code),
@@ -953,7 +963,10 @@ ready.
   what the review already showed (the size of each round, what each round
   fixed, the Review status the CR's description carries) or list what did not
   happen. The user read every round as it happened, and a recap of it buries
-  the one line they need: where it landed and what is still theirs.
+  the one line they need: where it landed and what is still theirs. Whoever's
+  CR it was, the report shall not mention the system's own bookkeeping (the
+  Review status section, the round's state, a worktree and its removal) unless a
+  failure in it leaves the user something to do.
 - **[REVIEW-42]** In the batch of comments (REVIEW-09), the system shall hold
   each comment's site (file, lines, side) in a field apart from its text, shall
   say on each comment that no note posts, and shall post the text below the
@@ -961,6 +974,12 @@ ready.
   redraft the comment at that site in another batch. In revdiff a note and a
   comment look alike, so a batch that mixes them leaves the user unsure which
   words go out under their name.
+- **[REVIEW-43]** Where the user's general comment (REVIEW-39) asks something or
+  runs past one line, the system shall post nothing in the batch until it has
+  asked the user what they meant: the comment for the author as written, a
+  question or instruction for the agent, or some of each. The place for a
+  comment on the whole CR is also the nearest place to write to the agent about
+  the whole CR, and text meant for one must not post to the other.
 
 
 ### FEEDBACK — Resolve feedback
@@ -2777,7 +2796,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   saying what kind of note it is: 🤖 where the agent describes (context on its
   own change, an answer to the reviewer's note, what a batch item is), 💡 where
   it suggests an action for the user to take (an item to keep or drop, a comment
-  to post). A note in the user's own words carries neither. Where the review
+  to post), 👤 where it shows the user their own words (an item made from their
+  note, a comment of theirs about to post, what a reply answers). The system
+  shall mark the user's words the same way where it echoes them in chat. Where the review
   tool has a single marker of its own for every note, the system shall turn it
   off, and shall take its marker back off a note the reviewer returns. One
   marker for every note can't tell the reviewer which notes ask something of

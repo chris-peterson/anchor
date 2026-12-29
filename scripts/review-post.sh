@@ -10,7 +10,7 @@
 #
 #   {
 #     "cr":       {"url": "…", "headSha": "…"},
-#     "summary":  "the reviewer's own overall comment, verbatim; empty for none",
+#     "summary":  "the reviewer's own general comment, verbatim; empty for none",
 #     "comments": [
 #       {"body": "…", "target": "line", "file": "src/x.js",
 #        "startLine": 42, "endLine": 42, "side": "new", "origin": "reviewer"}
@@ -27,7 +27,7 @@
 # diff review-cr.sh wrote, so the preview and the post sort the findings the
 # same way.
 #
-# The summary is the reviewer's overall comment, written by them and posted as
+# The summary is the reviewer's general comment, written by them and posted as
 # they wrote it. Nothing is added to it, and an empty one posts nothing.
 #
 # Head-SHA guard: `cr.headSha` was pinned by review-cr.sh when the diff was
@@ -146,7 +146,7 @@ if [[ "$mode" == preview ]]; then
   else
     jq -r 'to_entries[] | "### \(.key + 1). \(.value.file):\(.value.startLine)\(if (.value.endLine // .value.startLine) != .value.startLine then "-" + ((.value.endLine)|tostring) else "" end) (\(.value.side // "new"))\n\n\(.value.body)\n"' <<<"$anchored"
   fi
-  echo "## Overall comment"
+  echo "## General comment"
   echo
   if [[ -z "$summary" ]]; then echo "_none_"; else printf '%s\n' "$summary"; fi
   if [[ "$loose_count" -gt 0 ]]; then

@@ -10,6 +10,11 @@
 ### Changed
 
 - **A quicker way to answer an item in a review.** In `/anchor:review`'s items pass and in a batch, a note answered with a bare `+` keeps its item and a bare `-` skips it, beside the words that already did. Deleting an item's note in the items pass has always skipped it; the Review box now says so and names the key.
+- **`/anchor:review`'s notes open with what they suggest.** Each note began with the item's slug, `suggestion`, and `your note` where it applied, so revdiff's annotation list repeated those and cut off the reasons. A note now reads `💡 #3 Suggest …`, and names its severity only when it's critical. The other edits of the same fix read `💡 #3 (2/7) Same fix as Engine.cs:186`. Slugs and severities are still in `(context).md`.
+
+- **Your own words are marked 👤.** An item made from a note you left, a comment of yours about to post, and the note a reply answers all open with 👤. The agent's notes keep their two markers: 🤖 explains something and needs nothing from you, and 💡 suggests something for you to keep, change, or drop. The comments batch used to mark your comments 🤖, and a reply opened with *You asked:*.
+- **`/anchor:review` ends by saying what it sent.** After posting on someone else's change request, it reports the comments as the changes you asked for. It no longer says that you haven't requested changes, suggests approving, or mentions its own record-keeping and cleanup. It names the approve command only when it found nothing to send, and says how to block the merge only when a critical comment posted.
+- **The general comment is in `comments/general.md`, and the agent checks what you meant before posting it.** It was `comments/overall.md`, and whatever you typed there posted. One line still posts as written. If it asks a question or runs past one line, nothing posts until the agent has asked whether it's for the author or for the agent.
 
 ### Fixed
 
