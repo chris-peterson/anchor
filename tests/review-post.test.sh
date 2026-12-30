@@ -125,17 +125,53 @@ jq '.comments += [{"body": "Nothing covers the new branch.", "target": "changese
                   {"body": "Reads as dead code now.", "target": "file", "file": "src/legacy.js", "origin": "agent"}]' \
   "$findings" > "$loose"
 
-# The range's diff: src/cache.js new lines 40-45, src/flag.js old lines 8-15.
+# The range's diff. src/cache.js adds new line 42, so its second hunk's old and
+# new numbers differ; src/flag.js removes old lines 10-15; src/new-name.js is a
+# rename whose edit also adds a line ahead of an unchanged one. The added line
+# opening `++ ` and the removed one opening `-- ` read like file headers.
 diffp="$work/range.diff"
 cat > "$diffp" <<'EOF'
 diff --git a/src/cache.js b/src/cache.js
 --- a/src/cache.js
 +++ b/src/cache.js
 @@ -40,5 +40,6 @@ function key() {
+ c40
+ c41
++added42
+ c42
+ c43
+ c44
+@@ -80,4 +81,5 @@ function drop() {
+ c80
+--- c81
++++ c82
++c83
+ c82
+ c83
 diff --git a/src/flag.js b/src/flag.js
 --- a/src/flag.js
 +++ b/src/flag.js
 @@ -8,8 +8,2 @@ if (flag) {
+ f8
+ f9
+-f10
+-f11
+-f12
+-f13
+-f14
+-f15
+diff --git a/src/old-name.js b/src/new-name.js
+similarity index 90%
+rename from src/old-name.js
+rename to src/new-name.js
+--- a/src/old-name.js
++++ b/src/new-name.js
+@@ -1,4 +1,4 @@
++r1
+ o1
+ o2
+-o3
+ o4
 EOF
 
 # --- Preview: anchorable findings numbered, the rest listed as not posted -----
@@ -216,6 +252,46 @@ second=$(jq -sr '.[1]' "$PAYLOAD_LOG")
 [[ "$(jq -r '.position.old_line' <<<"$second")" == 14 ]] || fail "GitLab: old side should set old_line"
 [[ "$(jq -r '.position.new_line' <<<"$second")" == null ]] || fail "GitLab: old side should not set new_line"
 ok "GitLab: the position pins all three SHAs and picks the side's line field"
+
+# --- GitLab: which lines the position carries --------------------------------
+# GitLab finds the line by both numbers when it is on both sides of the diff, and
+# refuses the note when one is missing. An added line has no old number and a
+# removed one no new number, whichever side the finding named.
+position_of() { # <file> <side> <line> -> the posted position's paths and lines
+  local f="$work/one.json"
+  jq --arg f "$1" --arg s "$2" --argjson l "$3" \
+    '.summary = "" | .comments = [{body:"b", target:"line", file:$f, startLine:$l, endLine:$l, side:$s}]' "$findings" > "$f"
+  reset_logs
+  bash "$review_post_sh" --post --findings "$f" --diff "$diffp" --forge gitlab --project example/repo --cr 7 \
+    --base-sha basesha --start-sha startsha >/dev/null || { echo refused; return 0; }
+  jq -r '.position | "\(.old_path) \(.old_line // "-") \(.new_path) \(.new_line // "-")"' "$PAYLOAD_LOG"
+}
+expect_position() { # <what> <want> <file> <side> <line>
+  local got; got=$(position_of "$3" "$4" "$5")
+  [[ "$got" == "$2" ]] || fail "GitLab: $1: want '$2', got '$got'"
+}
+expect_position "an added line carries new_line alone"    "src/cache.js - src/cache.js 42"  src/cache.js new 42
+expect_position "a removed line carries old_line alone"   "src/cache.js 81 src/cache.js -"  src/cache.js old 81
+expect_position "an unchanged line carries both numbers"  "src/cache.js 82 src/cache.js 84" src/cache.js new 84
+expect_position "an unchanged line named on the old side carries both too" \
+  "src/cache.js 82 src/cache.js 84" src/cache.js old 82
+ok "GitLab: the position carries the numbers of the sides its line is on (REVIEW-08)"
+
+expect_position "a renamed file's added line names both paths"     "src/old-name.js - src/new-name.js 1" src/new-name.js new 1
+expect_position "a renamed file's unchanged line names both paths" "src/old-name.js 4 src/new-name.js 4" src/new-name.js new 4
+expect_position "a renamed file's removed line names both paths"   "src/old-name.js 3 src/new-name.js -" src/new-name.js old 3
+ok "GitLab: a renamed file's position carries its old path beside its new one"
+
+# GitHub takes one line and a side: RIGHT for an added or unchanged line, LEFT
+# for a removed one, with the file under the name it has in the PR.
+jq '.summary = "" | .comments = [
+  {body:"b", target:"line", file:"src/cache.js", startLine:84, endLine:84, side:"new"},
+  {body:"b", target:"line", file:"src/new-name.js", startLine:3, endLine:3, side:"old"}]' "$findings" > "$work/gh-sides.json"
+reset_logs
+bash "$review_post_sh" --post --findings "$work/gh-sides.json" --diff "$diffp" --forge github --project example/repo --cr 7 >/dev/null
+[[ "$(jq -r '.comments[] | "\(.path) \(.side) \(.line)"' "$PAYLOAD_LOG")" == $'src/cache.js RIGHT 84\nsrc/new-name.js LEFT 3' ]] \
+  || fail "GitHub: an unchanged line and a renamed file's removed line: $(cat "$PAYLOAD_LOG")"
+ok "GitHub: a line and a side place an unchanged line and a renamed file's removed line"
 
 # --- GitLab: a dropped position is a failure, not a posted comment -----------
 reset_logs

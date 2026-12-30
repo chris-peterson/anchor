@@ -1065,8 +1065,8 @@ build a JSON file and pass it via `--input`.
 glab api projects/:fullpath/merge_requests/<iid> | jq '.diff_refs'
 # → {"base_sha":"…","head_sha":"…","start_sha":"…"}
 
-# 2. Write the payload (use new_line for additions; include old_line for
-#    modified/deleted lines), then POST with an explicit Content-Type.
+# 2. Write the payload, then POST with an explicit Content-Type. This one is for
+#    an added line; the table below says which numbers the others take.
 cat > /tmp/discussion.xY1mP3.json <<'EOF'
 {
   "body": "…",
@@ -1075,6 +1075,7 @@ cat > /tmp/discussion.xY1mP3.json <<'EOF'
     "base_sha":  "<diff_refs.base_sha>",
     "start_sha": "<diff_refs.start_sha>",
     "head_sha":  "<diff_refs.head_sha>",
+    "old_path":  "path/to/file.ext",
     "new_path":  "path/to/file.ext",
     "new_line":  42
   }
@@ -1085,6 +1086,23 @@ glab api -X POST projects/:fullpath/merge_requests/<iid>/discussions \
   --input /tmp/discussion.xY1mP3.json \
   -H "Content-Type: application/json"
 ```
+
+Which line numbers the position carries turns on the line, not on the side the
+comment was written on:
+
+| The line is | `old_line` | `new_line` |
+| --- | --- | --- |
+| added | leave out | its number after the change |
+| removed | its number before the change | leave out |
+| unchanged | its number before the change | its number after the change |
+
+An unchanged line needs both, and they differ once an earlier hunk has added or
+removed lines. With one missing GitLab answers 400,
+`line_code: can't be blank, must be a valid line code`.
+
+`old_path` and `new_path` are both required. They differ for a renamed file, and
+giving the new path as both is wrong there: GitLab then compares that path alone
+and sees an added file.
 
 Verify the returned note is `"type": "DiffNote"` with a populated `position` —
 a `DiscussionNote` with `position: null` means the position was dropped and the

@@ -640,7 +640,12 @@ ready.
   refuses a write partway, then the system shall report what already posted. The
   system shall anchor a reviewer's note to the side of the CR's diff its line
   belongs to: a line of the CR head on the new side, a line of the CR base on the
-  old side, whichever pass the note was left in.
+  old side, whichever pass the note was left in. On GitLab the system shall take
+  from the diff which sides the line is on, and send the line's number on each
+  (both for an unchanged line) and the file's path before and after the change,
+  since GitLab refuses a position missing either number. A comment on a removed
+  line of a renamed file shall be anchored under the file's new name, the one a
+  reviewer sees it by.
 - **[REVIEW-09]** The system shall obtain the user's approval of the exact text
   of every comment, and of the general comment where the user wrote one, before
   posting any of them, as a batch review (one file per comment) however few
