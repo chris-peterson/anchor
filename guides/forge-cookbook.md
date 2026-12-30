@@ -152,6 +152,11 @@ Either way, don't narrate whether the forge enforces the order: that's a tooling
 limitation, not something the reviewer needs from the description. Where it
 matters, tell the author in the session instead.
 
+A GitLab description written before its dependency was linked can still carry
+the line. `/anchor:prepare-review` reads it as a captured predecessor on the next
+run: it leaves the line out, links the predecessor, and puts the line back only
+if the link is refused.
+
 ## Linking a stack of CRs
 
 A chain of CRs, each targeting the branch below, orders them for git. Whether

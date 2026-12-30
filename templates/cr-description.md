@@ -160,9 +160,17 @@ Mechanical*, or *Security-sensitive / Refactor / Cleanup*). Headers describe the
 hurt most, where a reviewer's judgment adds the most value, or where the core
 design decision lives. Always deep-link to the actual line — see
 [cr-formatting](/guides/cr-formatting) for the placeholder form and what to do
-when a token resolves to more than one line. For trivial changesets (a single
-file, a one-line fix), skip the tiered guide and just link the file and say what
-to look for.
+when a token resolves to more than one line.
+
+**A changeset with one place to look gets one bullet, with no tiers.** Link it and
+say what to look for there, or leave the link bare. Don't say that it's the only
+place: *"the only change"* and *"is the whole change"* tell the reviewer how
+little there is to read, which the diff shows and which primes them to look less
+closely ([loaded framing](/guides/loaded-framing)).
+
+- Bad: *"[`.gitlab-ci.yml`] the only change; the image isn't published yet"*
+- Better: *"[`.gitlab-ci.yml`] the image isn't published yet, so this pipeline
+  fails until it is"*
 
 **At lower verbosity the links stay and the words around them shrink.** This is
 the section a low setting protects, because it's the highest value per minute a

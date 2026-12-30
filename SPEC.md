@@ -474,7 +474,10 @@ check.
   not something a reviewer reads the description for. If the forge doesn't take
   a link the approved description left to it, then the system shall add the
   `Depends on` line to the description before writing it (CONFIRM-19), so the
-  CR is never left with no ordering signal.
+  CR is never left with no ordering signal. When the system redrafts the
+  description of an open GitLab CR that carries such a line, it shall treat the
+  CR the line names as a captured predecessor, so the line leaves the
+  description once the forge holds the link.
 - **[PREPARE-13]** When a drafted description is ready, the system shall present it
   to the user in a visual review (the current description vs. the draft, via the
   review wrapper) before any write prompt, and shall write it to the CR on a clean
@@ -513,6 +516,12 @@ check.
   project (below triage access on GitHub, below Developer on GitLab), the system
   shall skip PREPARE-18 and say that it did. A contributor can open a CR from a
   fork (PREPARE-29) into a project whose labels are a maintainer's to set.
+- **[PREPARE-31]** Before a drafted description goes to review, the system shall
+  check it with a script for phrases that say how small the change is (*the only
+  change*, *a one-line fix*, *is the whole change*) and, where the forge supports
+  dependency metadata (GitLab), for a line that repeats it (PREPARE-12), and
+  shall reword or remove each one found. The guide already ruled these out, and
+  descriptions of one-file changes still shipped with them.
 - **[PREPARE-19]** Where the change request resolves an issue on its own forge, the
   system shall reference that issue in the description with the forge's closing
   keyword, so that merging the change request closes the issue.
