@@ -83,8 +83,8 @@ link to it on the web, and says how to answer. Put the answer key in the reply, 
 learn it:
 
 > Each item is a file: current text on the left, proposed on the right, with a
-> note on it. Answer on its note: do nothing to accept it, say what you want
-> instead to have it redrafted, or say `-` or `skip` to skip it. When you're done, quit
+> note on it. Answer on its note: do nothing (or say `+`) to accept it, say what
+> you want instead to have it redrafted, or say `-` or `skip` to skip it. When you're done, quit
 > with `q`: the pane counts what your answers decide, and `Z` confirms, `Q`
 > stops with nothing published, and Esc goes back to your answers.
 
@@ -121,7 +121,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/batch-edit.sh" read --dir <BATCH_DIR> --retu
 
 | Decision | What the reviewer did | Act |
 | --- | --- | --- |
-| `keep` | left the item as it was, or answered a note with a yes (`ok`, `lgtm`, 👍) | publish the proposed text |
+| `keep` | left the item as it was, or answered a note with a yes (`+`, `ok`, `lgtm`, 👍) | publish the proposed text |
 | `edited` | edited the item's file | publish their text verbatim, without redrafting or re-presenting it |
 | `clarify` | wrote a question or more than one line in `comments/general.md` | publish nothing in the batch until you've asked what they meant (REVIEW-43) |
 | `change` | left any other note on the file or its row, edited the row, or broke the header | redraft from `notes` and `rowNotes` (or `fieldsError`); it goes into the next round |

@@ -117,9 +117,8 @@ behavior, not an independent authority — review them against the source.
   helper that loses one partway has already done the work before it: a commit
   pushed, a CR merged.
 - **[TARGET-13]** Where a skill reviews a draft for a repo other than the working
-  directory's, it shall tell the review which repo the draft is for. A review
-  labeled with the session's repo asks the user to approve text under the wrong
-  project's name, and a user who believes the label rejects a draft they wanted.
+  directory's, it shall tell the review which repo the draft is for, and the
+  review shall name that repo, not the session's, wherever it names one.
 
 ### COMMIT — Commit
 
@@ -2031,8 +2030,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-51]** When a review of items (a batch, a review round's items pass)
   closes, answered or not, the system shall confirm in the same pane before it
   closes: a box centered in the pane titled "Confirm", counting what the answers
-  decide (accept, edit, skip, and new, a count of zero left out) by the item
-  script's own reading of them, and offering Confirm, Stop, and Go back, taking
+  decide (accept, edit, skip, new, and, for a general comment held under
+  REVIEW-43, clarify, a count of zero left out) by the item script's own reading
+  of them, and offering Confirm, Stop, and Go back, taking
   `Z`, `z`, or Enter as Confirm, `Q` or `q` as Stop, and Esc as Go back, the box
   drawn and clicked as DIFF-49's. Confirm shall read as `approved` with the
   answers riding along, and Stop as `rejected`, over any choice a note made;
@@ -2301,8 +2301,7 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-53]** Where a caller preloads notes into a review or writes its context
   file, the system shall save the notes the reviewer left to a file and report
   its path, whether or not any note was preloaded, leaving out the note that
-  chose the verdict. A review round reads each pass from that file, and treats a
-  pass that reports none as one that never ran.
+  chose the verdict.
 
 ### CONFIG — Configuration
 

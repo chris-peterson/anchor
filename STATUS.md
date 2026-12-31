@@ -49,6 +49,26 @@ Every Partial row is tracked in #179, and the SANITIZE rows in #153.
 
 ## Audit history
 
+### 2026-12-30 — Hold a question however it ends, and read a diff's paths right (TARGET-13, DIFF-51, DIFF-53 amended)
+
+STATUS.md updated: no new IDs. The review of #248 found a question ending in `?)`
+posting to a CR's author (REVIEW-43), an item about the whole change stopping the
+items pass, and deleted files, paths with spaces, and lines like `++ x` misread
+from a diff (REVIEW-22). The suites hold each. DIFF-51 now names the Confirm box's
+clarify count, and TARGET-13 and DIFF-53 state the behavior without the reason for
+it. Only the changed IDs were read against the source.
+
+### 2026-12-30 — Check a drafted description for size claims (PREPARE-31; PREPARE-12 amended)
+
+STATUS.md updated: +1 ID (PREPARE-31, Covered), 440 → 441, 396 → 397 Covered. The
+framing guide already ruled out telling a reviewer how small a change is, and
+three one-file MRs still did. `scripts/prose-check.sh` lists those phrases and, on
+GitLab, a line restating an ordering dependency. An update now links the
+predecessor an older `Depends on` line names and drops the line. That the skill
+runs the script, and what it does with an existing line, is read from its prompt;
+the suite holds what the script lists. Only the changed IDs were read against the
+source.
+
 ### 2026-12-29 — Return the read pass's notes in a file (DIFF-53)
 
 STATUS.md updated: +1 ID (DIFF-53, Covered), 438 → 439, 394 → 395 Covered.

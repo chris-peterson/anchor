@@ -750,7 +750,7 @@ Step 8), in id order, each at the line it maps to in the CR head:
   `SUGGESTIBLE=1` gives a `SUGGESTION` with the anchor and the fenced block;
   the body is the reason, a blank line, then the block. `SUGGESTIBLE=0` (a fix
   across hunks or files) posts as a thread carrying the reason and a sentence on
-  what the fix changes, at its first site.
+  what the fix changes, at the first of its sites that the CR's diff shows.
 - **A proposal** posts as a thread carrying its reason, anchored at its first
   note's `crLine` with `side` set to its `crSide`. A proposal with no line in
   the diff (a `crLine` of `null`, a note about a file or the change as a whole)

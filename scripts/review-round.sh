@@ -185,7 +185,8 @@ map_line() { anchor_items_follow_line "$root" "$(state lastTree)" "$(state head)
 
 # Item <id>'s recorded change alone on top of the CR head, as a diff with
 # <context> lines of context, so its lines are numbered as the CR's reader sees
-# them rather than after the round's other edits. Returns 1 where it doesn't
+# them rather than after the round's other edits, and its changed lines opening
+# `>` and `<` (anchor_items_indicators). Returns 1 where it doesn't
 # apply to the head on its own (it depends on another item's edit).
 item_on_head() {
   local idx head_sha rc=0
@@ -193,7 +194,7 @@ item_on_head() {
   head_sha=$(state head)
   GIT_INDEX_FILE="$idx" git -C "$root" read-tree "$head_sha"
   if GIT_INDEX_FILE="$idx" git -C "$root" apply --cached "$dir/items/$1.patch" 2>/dev/null; then
-    GIT_INDEX_FILE="$idx" git -C "$root" -c core.quotePath=false diff --cached -U"$2" --no-color --no-renames "$head_sha"
+    GIT_INDEX_FILE="$idx" git -C "$root" -c core.quotePath=false diff --cached -U"$2" --no-color --no-renames "${anchor_items_indicators[@]}" "$head_sha"
   else
     rc=1
   fi
@@ -217,9 +218,10 @@ one_run() {
   if grep -q '^+++ /dev/null' <<<"$hunks"; then run_why="it deletes a file"; return 1; fi
   if grep -q '^--- /dev/null' <<<"$hunks"; then run_why="it adds a file"; return 1; fi
   run_file=$(sed -n 's/^+++ b\///p' <<<"$hunks")
+  run_file=${run_file%$'\t'}  # git ends a path that has a space in it with a tab
   read -r a b < <(sed -n 's/^@@ -\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} .*/\1 \3/p' <<<"$hunks")
   b=${b:-1}
-  run_text=$(awk '/^@@ /{h=1; next} h && /^\+/{print substr($0, 2)}' <<<"$hunks")
+  run_text=$(awk '/^@@ /{h=1; next} h && /^>/{print substr($0, 2)}' <<<"$hunks")
   if [[ "$b" -eq 0 ]]; then
     # Nothing replaced: anchor on the line the new ones follow, and carry it.
     if [[ "$a" -eq 0 ]]; then run_why="it inserts above the first line, which has no line to anchor to"; return 1; fi
@@ -235,7 +237,7 @@ one_run() {
 # hunk of the CR's own diff. Reads the diff as the forge shows it, context and
 # all, since review-post.sh posts on any line of a hunk.
 cr_diff_lines() {
-  git -C "$root" -c core.quotePath=false diff -M --no-color "$(state diffBase)" "$(state head)" | awk '
+  git -C "$root" -c core.quotePath=false diff -M --no-color "${anchor_items_indicators[@]}" "$(state diffBase)" "$(state head)" | awk '
     /^\+\+\+ / { f = substr($0, 5); sub(/\t$/, "", f); sub(/^b\//, "", f); next }
     /^@@ / {
       split($3, n, ","); c = substr(n[1], 2) + 0; d = (n[2] == "" ? 1 : n[2] + 0)
@@ -264,7 +266,8 @@ posts_as() {
       while IFS=$'\t' read -r f a; do
         if on_cr_diff "$rows" "$f" "$a" "$a"; then printf 'comment\t%s\n' "${run_why%%;*}"; return; fi
       done < <(awk '
-        /^\+\+\+ / { f = substr($0, 5); sub(/\t$/, "", f); sub(/^b\//, "", f); next }
+        /^--- / { old = substr($0, 5); sub(/\t$/, "", old); sub(/^a\//, "", old); next }
+        /^\+\+\+ / { f = substr($0, 5); sub(/\t$/, "", f); if (f == "/dev/null") f = old; else sub(/^b\//, "", f); next }
         /^@@ / { split($2, o, ","); print f "\t" substr(o[1], 2) + 0 }' <<<"$hunks")
       printf 'none\t\n'
       return
@@ -284,7 +287,7 @@ posts_as() {
 # last line. A file the reviewer edited in an earlier pass is left out: an edit
 # of theirs needs no note telling them about it.
 unnoted_runs() {
-  git -C "$root" -c core.quotePath=false diff -U0 --no-color --no-renames "$1" "$2" \
+  git -C "$root" -c core.quotePath=false diff -U0 --no-color --no-renames "${anchor_items_indicators[@]}" "$1" "$2" \
     | awk -F'\t' -v mine="$dir/user-files" '
       BEGIN { while ((getline l < mine) > 0) skip[l] = 1 }
       placed { if ($0 != "") { n++; nf[n] = $1; nm[n] = $2; nl[n] = $3 + 0 }; next }
@@ -559,7 +562,8 @@ seed)
     cr_diff_lines > "$dir/cr-lines.tsv"
     while IFS=$'\x1f' read -r iid status; do
       [[ "$status" == applied || "$status" == proposed ]] || continue
-      IFS=$'\x1f' read -r file marker line < <(awk -F'\t' -v id="$iid" '$1 == id && $2 == 0 { print $4 "\037" $5 "\037" $6; exit }' "$anchors")
+      # An item about the change as a whole has no site, so no row to read.
+      IFS=$'\x1f' read -r file marker line < <(awk -F'\t' -v id="$iid" '$1 == id && $2 == 0 { print $4 "\037" $5 "\037" $6; exit }' "$anchors") || true
       printf '%s\t%s\n' "$iid" "$(posts_as "$dir/cr-lines.tsv" "$iid" "$status" "$file" "$marker" "$line")" >> "$posts"
     done < <(jq -r '.items[] | "\(.id)\u001f\(.status)"' "$items")
   fi

@@ -22,18 +22,22 @@ anchor_items_snapshot() {
   printf '%s' "$tree"
 }
 
+# Has git open an added line `>` and a removed one `<`, so that an added `++ x` or
+# a removed `-- x` isn't taken for a file header by what parses the diff.
+anchor_items_indicators=("--output-indicator-new=>" "--output-indicator-old=<")
+
 # Every changed line between two trees, as `<file>\t<+|->\t<line>` rows, under
 # any pathspecs that follow.
 anchor_items_changed_lines() {
-  git -C "$1" -c core.quotePath=false diff -U0 --no-color --no-renames "$2" "$3" -- "${@:4}" | awk '
+  git -C "$1" -c core.quotePath=false diff -U0 --no-color --no-renames "${anchor_items_indicators[@]}" "$2" "$3" -- "${@:4}" | awk '
     /^--- / { old = substr($0, 5); sub(/\t$/, "", old); sub(/^a\//, "", old); next }
     /^\+\+\+ / { f = substr($0, 5); sub(/\t$/, "", f); if (f == "/dev/null") f = old; else sub(/^b\//, "", f); next }
     /^@@ / {
       split($2, o, ","); split($3, n, ",")
       ol = substr(o[1], 2) + 0; nl = substr(n[1], 2) + 0; next
     }
-    /^\+/ { print f "\t+\t" nl; nl++; next }
-    /^-/  { print f "\t-\t" ol; ol++; next }
+    /^>/ { print f "\t+\t" nl; nl++; next }
+    /^</ { print f "\t-\t" ol; ol++; next }
   '
 }
 
@@ -172,7 +176,8 @@ ANCHOR_ITEMS_JQ='
                    "+", "+1", "\ud83d\udc4d", ":thumbsup:", "\u2705", "ship it", "do it");
   # A question is for the agent, whoever the reviewer meant it for: the agent
   # answers it before the review goes on, and it is never a finding (REVIEW-40).
-  def asks: gsub("`[^`]*`"; "") | test("\\?(\\s|$)");
+  # The "?" may sit inside closing punctuation: `(or did I misread it?)`.
+  def asks: gsub("`[^`]*`"; "") | test("\\?[]!)*_\"\u0027\u2019\u201d]*(\\s|$)");
   def said($seeded): (split("\n") - ($seeded | split("\n"))) | map(select(test("\\S"))) | join("\n");
   # What a returned note says about the note seeded where it sits: the lines the
   # reviewer added, read as an answer. A bare drop word drops, a bare yes keeps,

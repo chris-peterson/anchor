@@ -474,10 +474,50 @@ o=$(round_cmd read --dir "$dir" --returned <(jq 'map(if .file == "b.txt" then .b
 [[ "$(val CHANGE "$o")" == 3 ]] || fail "an answer on any edit is for the whole fix: $o"
 ok "seed: every edit of a fix has a note, and an answer on any of them is for the whole fix"
 
+jq '.items += [{id:7, slug:"whole", severity:"suggestion", status:"proposed", finding:"Two changes in one",
+  reason:"Suggest splitting this.", sites:[]}]' "$work/wt-multi.json" > "$work/wt-whole.json"
+o=$(round_cmd seed --dir "$dir" --pass items --items "$work/wt-whole.json") || fail "an item with no site stops the pass: $o"
+[[ "$(val ITEM_POSTS "$o")" == *"7 none"* ]] || fail "an item about the whole change has no line to post on: $o"
+grep -q '^| 7 | whole |' "$root/(context).md" || fail "it is a row in the table: $(cat "$root/(context).md")"
+ok "seed: an item about the change as a whole is a row, and posts nowhere"
+
 round_cmd finish --dir "$dir" >/dev/null
 [[ ! -e "$root" ]] || fail "finish should remove the worktree"
 git -C "$repo" worktree list | grep -q anchor-review-tree && fail "the worktree is still registered"
 ok "finish: the worktree is removed and unregistered"
+
+# What a diff's headers can be misread from: a file the CR adds and the fix
+# deletes, a path with a space, and changed lines that read as `+++ ` or `--- `.
+hdr="$work/hdr"
+git init --quiet -b main "$hdr"
+git -C "$hdr" config user.email t@example.com; git -C "$hdr" config user.name T; git -C "$hdr" config commit.gpgsign false
+seq 1 40 > "$hdr/my file.txt"
+{ seq 1 20; echo '-- old'; seq 22 40; } > "$hdr/q.sql"
+git -C "$hdr" add -A; git -C "$hdr" commit --quiet -m base
+h0=$(git -C "$hdr" rev-parse HEAD)
+sed -i.bak 's/^20$/twenty/' "$hdr/my file.txt"; sed -i.bak -e 's/^19$/nineteen/' -e 's/^35$/thirty-five/' "$hdr/q.sql"
+rm -f "$hdr"/*.bak
+printf 'one\ntwo\n' > "$hdr/added.txt"
+git -C "$hdr" add -A; git -C "$hdr" commit --quiet -m change
+o=$(round_cmd start --repo "$hdr" --base "$h0" --head "$(git -C "$hdr" rev-parse HEAD)" --worktree)
+hdir=$(val ROUND_DIR "$o"); hroot=$(val ROUND_ROOT "$o")
+rm "$hroot/added.txt"
+round_cmd record --dir "$hdir" --id 1 >/dev/null
+sed -i.bak 's/^21$/twenty-one/' "$hroot/my file.txt"; rm -f "$hroot"/*.bak
+round_cmd record --dir "$hdir" --id 2 >/dev/null
+sed -i.bak -e 's/^-- old$/++ new/' -e 's/^36$/thirty-six/' "$hroot/q.sql"; rm -f "$hroot"/*.bak
+round_cmd record --dir "$hdir" --id 3 >/dev/null
+jq -n '{items:[
+  {id:1, slug:"delete", severity:"suggestion", status:"applied", finding:"f", reason:"Suggest deleting it.", sites:[{file:"added.txt", line:1, side:"old"}]},
+  {id:2, slug:"spaced", severity:"suggestion", status:"applied", finding:"g", reason:"Suggest a word.", sites:[{file:"my file.txt", line:21}]},
+  {id:3, slug:"markers", severity:"suggestion", status:"applied", finding:"h", reason:"Suggest both.", sites:[{file:"q.sql", line:21}, {file:"q.sql", line:36}]}]}' > "$work/hdr-items.json"
+o=$(round_cmd seed --dir "$hdir" --pass items --items "$work/hdr-items.json") || fail "a line that reads as a file header stops the pass: $o"
+[[ "$(val ITEM_POSTS "$o")" == $'1 comment\n2 suggestion\n3 comment' ]] || fail "each fix posts on a line the CR shows: $o"
+[[ "$(grep -c '^q\.sql' "$hdir/changed.tsv")" == 4 ]] || fail "each side of both q.sql edits is a changed line: $(cat "$hdir/changed.tsv")"
+o=$(round_cmd suggest --dir "$hdir" --id 2 --forge github)
+[[ "$(val SUGGESTION "$o" | jq -r .file)" == "my file.txt" ]] || fail "a path with a space comes without git's tab: $o"
+round_cmd finish --dir "$hdir" >/dev/null
+ok "seed: a deleted file, a path with a space, and lines that read as headers all keep their places"
 
 # A note stays on the line it concerns, near a change or not, and a whole-file
 # note stays on its file: revdiff's ] stops at each (stop-at-annotations). A
