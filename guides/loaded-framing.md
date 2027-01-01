@@ -28,8 +28,9 @@ prose skills consult this guide for the tone discipline — `commit`,
   change's small footprint, whether an adjective (*"one short block"*, *"a tiny
   fix"*, *"trivial change"*), a count used as a framing device (*"one line, in
   …"*, *"just a one-liner"*, *"only N lines"*), or a totalizing claim that the
-  change amounts to just one kind of thing (*"the whole change is prose"*,
-  *"that's the entire change"*, *"it's all just config"*). Even on a genuinely
+  change amounts to just one thing or one kind of thing (*"the only change"*,
+  *"the whole change is prose"*, *"that's the entire change"*, *"it's all just
+  config"*). Even on a genuinely
   small diff, lead with *where* the change is, not *how little* it is — the
   reader can see the diff, and being told it's small primes them to
   under-scrutinize. The totalizing form does that and asserts completeness on
@@ -40,6 +41,11 @@ prose skills consult this guide for the tone discipline — `commit`,
   - Bad: *"No script plumbing needed, so the whole change is prose."*
   - Better: *"`prepare-review.sh` already collects every `anchor.*` key, so the
     changeset is prose across the template, the skill, and the guides."*
+  - Bad: *"`.gitlab-ci.yml`: the only change; check the image tag."*
+  - Better: *"`.gitlab-ci.yml`: check the image tag."*
+
+  `scripts/prose-check.sh` lists the common phrasings in a drafted CR
+  description before it goes to review.
 
 - **Self-congratulatory adverbs.** Adverbs that judge your own code's
   correctness: *"correctly omits"*, *"properly handles"*, *"rightly returns"*.

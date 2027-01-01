@@ -51,7 +51,7 @@ file, or a row in `(context).md`, sends them off to find the code it means.
 
 | The note is about | It goes |
 | --- | --- |
-| a change | on its first changed line; its other sites are named in that note |
+| a change | on its first changed line; its other sites are named in that note, and in a review round each other edit of a drafted fix carries a short note pointing back at it |
 | something the reviewer asked | on the line they asked it on, unless the answer is a change |
 | a file as a whole: added, deleted, or renamed with nothing to point at | on the file |
 | the resource a file stands for in a batch: an issue, a CR, a thread reply | on the file |
@@ -229,7 +229,7 @@ to find yours. Once the fixes are in and the tests pass:
    them away.
 
 Each reply opens with the comment: after ❓ where the reply answers a question,
-after *You asked:* otherwise, and `(context).md` opens
+after 👤 otherwise, and `(context).md` opens
 with a table of every comment and what became of it. A reply the reviewer
 leaves as it is, or deletes, is read. One they edit, or a new note, is feedback,
 and the verdict says which. Another `changes-requested` prints the next

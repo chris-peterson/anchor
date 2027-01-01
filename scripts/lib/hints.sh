@@ -15,6 +15,9 @@
 #                                 revdiff's keys for stepping and annotating, read
 #                                 from the bindings <bin> has, and with <editor>
 #                                 the key that opens the file in it
+#   anchor_delete_note_key        revdiff's key for deleting a note, as inline
+#                                 code, read from the bindings of the revdiff on
+#                                 PATH; nothing where it has none
 #   anchor_hints_file <bin> [editor]
 #                                 the `(hints).md` a revdiff review lists beside
 #                                 its context file: those keys in a box, and how
@@ -47,6 +50,11 @@ anchor_hints_hide() {
 # shellcheck disable=SC2016
 anchor_revdiff_key() {
   awk -v a="$1" '$1 == "map" && $3 == a { printf "`%s`", $2; exit }'
+}
+
+anchor_delete_note_key() {
+  command -v revdiff >/dev/null || return 0
+  { revdiff --dump-keys || true; } | anchor_revdiff_key delete_annotation
 }
 
 # Read from the bindings this revdiff actually has, so a remapped key is named

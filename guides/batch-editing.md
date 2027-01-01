@@ -58,10 +58,10 @@ give the verdict for the whole batch.
 
 | To | Do this | What happens |
 | --- | --- | --- |
-| Accept it | Leave it alone, or answer its note with `ok`, `lgtm`, or 👍 | It publishes as proposed |
+| Accept it | Leave it alone, or answer its note with `+` (or `ok`, `lgtm`, 👍) | It publishes as proposed |
 | Send your own text | Edit the item's file | Your text publishes as you saved it, without being redrafted |
 | Edit it | Say what you want instead, on its note, the file, or its row | It's redrafted and comes back in the next round |
-| Skip it | Answer its note, or the file, with `skip` (or `drop`, `no`), or delete its row in `(context).md` | Nothing publishes for it |
+| Skip it | Answer its note, or the file, with `-` (or `skip`, `drop`, `no`), or delete its row in `(context).md` | Nothing publishes for it |
 
 A note in `(context).md` that isn't on a row applies to the whole batch, and is
 acted on before anything publishes.

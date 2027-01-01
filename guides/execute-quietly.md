@@ -138,15 +138,15 @@ The one input you *do* surface verbatim is feedback that reached you through a
 review/diff tool's side channel — revdiff's annotations, or any equivalent.
 The user typed those comments outside the chat and has no confirmation you
 received them, so close the loop before acting: echo the comments back in a
-table under a **Review feedback** heading, then say what you're about to do
-about them.
+table under a **Review feedback** heading, each opening with 👤 since the words
+are the user's, then say what you're about to do about them.
 
 > **Review feedback:**
 >
 > | # | Where | Comment | Action |
 > |---|-------|---------|--------|
-> | 1 | `pricing.js:42` | "DAILY_MAX is defined here and in fare.js — use one source" | fix + amend |
-> | 2 | changeset | "why not Fargate for this?" | answer, no code change |
+> | 1 | `pricing.js:42` | 👤 "DAILY_MAX is defined here and in fare.js — use one source" | fix + amend |
+> | 2 | changeset | 👤 "why not Fargate for this?" | answer, no code change |
 >
 > **Answers:**
 >

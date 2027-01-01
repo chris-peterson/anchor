@@ -145,7 +145,7 @@ grep -q 'is the guide to the' "$table" || fail "the table says it is the guide, 
 # shellcheck disable=SC2016
 ! grep -q '← prev' "$table" || fail "the keys are (hints).md's, not the table's: $(cat "$table")"
 # shellcheck disable=SC2016
-grep -qF -- '- skip it: say `skip`' "$table" || fail "the box says how to skip an item: $(cat "$table")"
+grep -qF -- '- skip it: say `-` or `skip`' "$table" || fail "the box says how to skip an item: $(cat "$table")"
 sed -n '/^╭─ Review /,/^╰/p' "$table" | grep -qF "Answer each item on its note:" || fail "the box says how to answer an item: $(cat "$table")"
 # shellcheck disable=SC2016
 sed -n '/^╭─ Review /,/^╰/p' "$table" | grep -qF '`q`   done, then confirm' || fail "the box says the dialog confirms: $(cat "$table")"
@@ -270,14 +270,14 @@ o=$(b read --dir "$dir" --returned "$work/returned.5.json")
 ok "start: an id starting with # or holding a | gets an escaped row that reads back, and an id that is its title names it once"
 
 # A review comment carries its site in a header, and its opening note says that
-# notes don't post (REVIEW-42); the overall comment, with no header, doesn't.
+# notes don't post (REVIEW-42); the general comment, with no header, doesn't.
 b finish --dir "$dir" >/dev/null
 printf 'posts-on: src/upload.ts:42-44 (new)\n---\n\nRetry on 503 so a transient outage does not fail the upload.\n' > "$work/c1.proposed"
-printf '<!-- Write an overall comment below to post one; leave this file as it is to post none. -->\n' > "$work/overall.proposed"
-jq -n --arg c1 "$work/c1.proposed" --arg ov "$work/overall.proposed" '{items: [
-  {id: "1", file: "comments/1-upload.ts-42.md", proposed: $c1, summary: "Retry on 503", url: "https://example.com/pr/9",
+printf '<!-- Write a comment below to post it on the change request as a whole; leave this file as it is to post none. If it asks something or runs past one line, the agent checks what you meant before anything posts. -->\n' > "$work/general.proposed"
+jq -n --arg c1 "$work/c1.proposed" --arg ov "$work/general.proposed" '{items: [
+  {id: "1", file: "comments/1-upload.ts-42.md", proposed: $c1, summary: "Retry on 503", from: "you", url: "https://example.com/pr/9",
    notes: [{body: "Sits on:\n    if (res.status >= 500) throw err"}]},
-  {id: "overall", file: "comments/overall.md", proposed: $ov, summary: "Overall comment", url: "https://example.com/pr/9"}]}' > "$work/comments.json"
+  {id: "general", file: "comments/general.md", proposed: $ov, summary: "General comment", url: "https://example.com/pr/9"}]}' > "$work/comments.json"
 o=$(b start --items "$work/comments.json")
 dir=$(val BATCH_DIR "$o"); notes=$(val NOTES "$o")
 [[ -n "$dir" ]] || fail "a batch of review comments should start: $o"
@@ -285,8 +285,8 @@ c1=$(jq -r '.[] | select(.file == "comments/1-upload.ts-42.md") | .body' "$dir/n
 [[ "$c1" == *"No note posts. The text below \`---\` posts as-is, unless edits are requested during this pass."* ]] \
   || fail "a review comment's opening note says notes don't post: $c1"
 [[ "$c1" == *"Sits on:"* ]] || fail "the item's own file-level note is still folded in: $c1"
-ov=$(jq -r '.[] | select(.file == "comments/overall.md") | .body' "$dir/notes.json")
-[[ "$ov" != *"No note posts"* ]] || fail "the overall comment, with no header, has no reminder: $ov"
+ov=$(jq -r '.[] | select(.file == "comments/general.md") | .body' "$dir/notes.json")
+[[ "$ov" != *"No note posts"* ]] || fail "the general comment, with no header, has no reminder: $ov"
 grep -c "No note posts" "$dir/notes.json" | grep -qx 1 || fail "only the review comment carries the reminder: $(cat "$dir/notes.json")"
 jq '[.[] | {body, target:(if .line then "line" else "file" end), file, startLine:.line, endLine:.line, side}]' \
   "$dir/notes.json" > "$work/returned.c.json"
@@ -296,6 +296,31 @@ read_c=$(val BATCH_READ "$o")
 [[ "$(cat "$(jq -r '.items[0].body' "$read_c")")" == "Retry on 503 so a transient outage does not fail the upload." ]] \
   || fail "the body is the comment alone: $(cat "$(jq -r '.items[0].body' "$read_c")")"
 ok "start: a review comment's site is a header field, and its opening note says notes don't post"
+
+[[ "$c1" == "👤 #1 · Retry on 503"* && "$ov" == "🤖 general · General comment"* ]] \
+  || fail "a comment in the reviewer's words opens 👤, and the agent's note opens 🤖: $c1 / $ov"
+ok "start: a comment that echoes the reviewer's own note is marked 👤"
+
+# A general comment of one line posts as written. One that asks something, or
+# runs past a line, may be meant for the agent, so it is asked about (REVIEW-43).
+general() { # <text> -> what read decides, as "<edited> <clarify>"
+  { cat "$work/general.proposed"; printf '%b' "$1"; } > "$dir/tree/comments/general.md"
+  o=$(b read --dir "$dir" --returned "$work/returned.c.json")
+  printf '%s/%s\n' "$(val EDITED "$o")" "$(val CLARIFY "$o")"
+}
+[[ "$(general '')" == / ]] || fail "an untouched general comment needs no clarifying: $(general '')"
+[[ "$(general '\nNice cleanup overall.\n')" == general/ ]] || fail "one line posts as written: $(general '\nNice cleanup overall.\n')"
+[[ "$(general '\nDoes this cover Windows?\n')" == /general ]] || fail "a question is clarified: $(general '\nDoes this cover Windows?\n')"
+[[ "$(general '\nIs #3 worth sending (or did I misread it?)\n')" == /general ]] || fail "a question in parentheses is clarified: $(general '\nIs #3 worth sending (or did I misread it?)\n')"
+[[ "$(general '\n**Is #3 worth sending?**\n')" == /general ]] || fail "a question in bold is clarified: $(general '\n**Is #3 worth sending?**\n')"
+[[ "$(general '\nSee https://example.com/x?a=b for the format.\n')" == general/ ]] || fail "a ? inside a link asks nothing: $(general '\nSee https://example.com/x?a=b for the format.\n')"
+[[ "$(general '\nCheck the retry path.\n\nAlso the docs.\n')" == /general ]] || fail "several lines are clarified: $(general '\nCheck the retry path.\n\nAlso the docs.\n')"
+o=$(b tally --dir "$dir" --returned "$work/returned.c.json")
+[[ "$(val TALLY_CLARIFY "$o")" == 1 && "$(val TALLY_ACCEPT "$o")" == 1 ]] || fail "the confirm dialog counts it apart from what posts: $o"
+jq 'map(if .file == "comments/general.md" then .body += "\ndrop" else . end)' "$work/returned.c.json" > "$work/returned.cd.json"
+o=$(b read --dir "$dir" --returned "$work/returned.cd.json")
+[[ "$(val DROP "$o")" == general && -z "$(val CLARIFY "$o")" ]] || fail "a dropped general comment isn't asked about: $o"
+ok "read: a general comment with a question or several lines comes back to be clarified"
 
 # ============================ finish =====================================
 

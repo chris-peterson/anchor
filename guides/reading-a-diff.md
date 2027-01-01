@@ -29,7 +29,8 @@ sees the file, and it's removed when the review closes.
 anchor's, not a reviewer's: what it weighed, a constraint the code doesn't show,
 or an area to pay close attention to. Edit one to correct it or comment, and the
 edit goes back to the agent. Deleting one does nothing, so you can clear notes
-as you step through. They're ephemeral: they expire along with the review
+as you step through, except in `/anchor:review`'s items pass, where deleting a
+note skips its fix. They're ephemeral: they expire along with the review
 round, and none of their text goes into the code or the commit message.
 
 **The first character of a note says whose it is and what it asks of you:**
@@ -38,7 +39,13 @@ round, and none of their text goes into the code or the commit message.
 | --- | --- | --- |
 | 🤖 | anchor describing its own change, or answering one of your notes | read it; write on it only to question or correct it |
 | 💡 | a suggestion: something anchor thinks you should do, such as keep a fix or post a comment | keep it, change it, or drop it |
-| nothing | a note you wrote | nothing |
+| 👤 | something you wrote, shown back to you: an item made from your note, or your comment about to post | keep it, change it, or drop it |
+| nothing | a note you're leaving now | nothing |
+
+In `/anchor:review`, the number after the marker is the item's row in
+`(context).md`. A fix that touches several places has a note on each: `(2/7)`
+marks the second of seven, and an answer on any of them, or deleting any of them,
+is for the whole fix.
 
 revdiff's own marker (💬 by default) is turned off for anchor's reviews, so the
 emoji at the start of the note is the only one. Your own notes show no marker

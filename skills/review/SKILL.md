@@ -39,7 +39,8 @@ Authorship picks where the result goes:
 else.** The user has already read the change in the read pass, and a fix the
 agent drafted ships only if the author takes it. So the items pass diffs from
 the CR head: every line in it is a suggestion, as code, with a 💡 note on it
-saying why. The user skips one by answering `skip` on its note. There is no
+saying why and what it posts as. The user skips one by deleting its note, or
+answering `-` or `skip` on it. There is no
 last look: the CR with someone else's fixes in it is not a change anyone will
 merge (REVIEW-22).
 
@@ -437,8 +438,8 @@ quality raised them. Give each:
   when you'd let it land as is.
 
 The user's notes from the read pass are items like any other, marked
-`"from": "you"`: the items pass labels each one *your note*, so the user can
-tell their own from the agents'.
+`"from": "you"`: the items pass opens each one with 👤 rather than `💡`, so the
+user can tell their own from the agents'.
 
 **Draft every item's fix** that can be written as code, critical or
 suggestion. A draft is not a decision: the items pass shows each one on its own
@@ -477,16 +478,22 @@ this pass, the merge base for the read pass).
 
 On someone else's CR the pass is the same diff from the CR head (REVIEW-22):
 the drafts in the worktree, each applied item's 💡 note on its drafted lines,
-and none of the CR's own change, which the user read in the read pass.
+and none of the CR's own change, which the user read in the read pass. Each note
+also says what the item becomes if it is kept, and `seed` prints the same as one
+`ITEM_POSTS=<id> <form>` line per item, for the manifest: `suggestion` (a block
+the author can apply), `comment` (the fix in words), or `none`, where no line of
+it is in the CR's diff to post on.
 
 Each item's **sites** are the lines it touches, numbered in the tree as it now
-stands: the first line of each edit for an applied item, or the line the change
-would go on for a proposal. A site without a line is for an item about a file as
+stands: the first line of **every** edit for an applied item, each separate run
+of changed lines in each file, or the line the change would go on for a proposal. A site without a line is for an item about a file as
 a whole; the rest of the placement rules are in
 `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` ("Put each note where the
-reader is already looking"). The script puts one note per item above its first
-site, names the item's other sites at the end of it, and writes `(context).md` at
-the root of the tree with a row per item. A note on a line no change in the pass
+reader is already looking"). The script puts the item's note above its first
+site, a short note pointing back at it on each other edit of the fix, and
+writes `(context).md` at the root of the tree with a row per item. An edit with
+no note on it looks like a change someone made rather than one you suggest, so
+`seed` refuses a drafted edit that no site names. A note on a line no change in the pass
 is near, such as a `proposed` item in a file the round didn't edit, goes in
 `(context).md` with an excerpt of its line.
 
@@ -496,7 +503,9 @@ it becomes what posts. Write it as the thing the reviewer would type:
 - **Suggest X so that Y**, the way a reviewer writes a comment on a forge: the
   change, then what it buys. *"Suggest keeping the tenant in the cache key so
   that two tenants can't share an entry"*, not *"cache key changed"*. The `💡`
-  the note opens with is the script's; don't type one.
+  and number the note opens with are the script's; don't type them. The reason
+  follows on the same line, and revdiff's list of notes cuts it off after about
+  50 characters, so put what the fix does first.
 - **For a proposal, say what the change would touch**: this line, this function,
   or callers in other files. That is most of the decision.
 - **Ask when it is a question**, and point at the alternative in one clause when
@@ -506,8 +515,8 @@ The register is `anchor`'s everywhere: plain words, no loaded framing
 (`${CLAUDE_PLUGIN_ROOT}/guides/loaded-framing.md`), no praise padding.
 
 `ROUND_ERROR` lines name sites revdiff would drop silently (a whole-file note on
-a file the pass doesn't change, a line past the end); fix those sites and seed
-again.
+a file the pass doesn't change, a line past the end), and drafted edits with no
+note on them; fix those sites and seed again.
 
 ## Step 6: Decide each item in revdiff
 
@@ -541,16 +550,20 @@ draft creates. On someone else's CR it is the same: only the suggested fixes.
 since a reviewer who can't tell the change from the agent's suggestion can't
 review either: on your own CR *this diff is only the agent's drafts*, on
 someone else's *this diff is only the fixes the agent
-suggests, not the CR itself; skip one by answering `skip` on its note*.
+suggests, not the CR itself. The edits are in a throwaway copy of the branch, so
+nothing is committed or pushed; the ones you keep become suggestion blocks or
+comments, and you approve their text in the next pass*.
 Then the CR, the round number from round 2 on, its author, the items by status
-(`3 drafted, 2 without code`), and how to answer.
+(`3 drafted, 2 without code`) and, on someone else's CR, what each posts as (its
+`ITEM_POSTS`), and how to answer.
 From round 2 on, add the trend table `review-round.sh trend --ledger
 <ROUND_LEDGER>` prints, one row per finished round. Carry the answer
 key into the reply, since nobody should have to open the table to learn it:
 
-> Answer on each item's note: do nothing to accept it, say what you want
-> instead to edit it, or say `skip` to skip it. Note anywhere else for anything
-> new. A note on a file this pass doesn't change is in `(context).md` instead;
+> Answer on each item's note: do nothing (or say `+`) to accept it, say what you
+> want instead to edit it, or delete the note (`d`) or say `-` to skip it. A fix
+> with several edits has a note on each, and an answer on any of them is for the
+> whole fix. Note anywhere else for anything new. A note on a file this pass doesn't change is in `(context).md` instead;
 > answer it on its row the same way. Ask anything in a note: I answer a question
 > before going on, and a question never posts. Then quit with `q`: the pane
 > counts what your answers decide, and `Z` confirms, `Q` stops the round, and
@@ -583,9 +596,9 @@ the user's questions", below), then act on each decision:
 
 | Decision | Meaning | Act |
 |---|---|---|
-| `keep` | note left as seeded, or answered with a yes (`ok`, `apply`, 👍) | the item stands as it was |
+| `keep` | note left as seeded, or answered with a yes (`+`, `ok`, `apply`, 👍) | the item stands as it was |
 | `change` | anything else written on the note, a row edited, or a note left on a row | do what the text says, which may change the fix, its status, or drop it |
-| `drop` | the note deleted or answered `drop` / `no` / `leave`, or the row deleted | revert it if applied (`review-round.sh revert --id <n>`); nothing else |
+| `drop` | the note on any of its edits deleted, or answered `-` / `drop` / `no` / `leave`, or the row deleted | revert it if applied (`review-round.sh revert --id <n>`); nothing else |
 
 `added` notes are the user's own findings: keep their wording verbatim, decide
 whether each is a fix or a proposal, and treat it as a kept item. `userEdits`
@@ -720,7 +733,7 @@ change a line, or asks what a line means, and it sits on that line. Nothing
 else posts: not a summary of the review, not praise, not *lgtm* or *I agree
 with X*, not a note that a thread was addressed. The litmus test is whether
 there is a line of the CR's diff to anchor it to; with none, it doesn't post.
-An overall comment is the user's to write, if they want one, in the batch
+A general comment is the user's to write, if they want one, in the batch
 below; the agent never drafts it.
 
 Write the kept items that clear the bar into `FINDINGS_PATH` (its shape is in
@@ -737,7 +750,7 @@ Step 8), in id order, each at the line it maps to in the CR head:
   `SUGGESTIBLE=1` gives a `SUGGESTION` with the anchor and the fenced block;
   the body is the reason, a blank line, then the block. `SUGGESTIBLE=0` (a fix
   across hunks or files) posts as a thread carrying the reason and a sentence on
-  what the fix changes, at its first site.
+  what the fix changes, at the first of its sites that the CR's diff shows.
 - **A proposal** posts as a thread carrying its reason, anchored at its first
   note's `crLine` with `side` set to its `crSide`. A proposal with no line in
   the diff (a `crLine` of `null`, a note about a file or the change as a whole)
@@ -745,7 +758,7 @@ Step 8), in id order, each at the line it maps to in the CR head:
 - **An added note** posts verbatim at its `crLine` with `side` set to its
   `crSide`, `origin: "reviewer"`. A question isn't one: the read keeps it out of
   `added`, and it was answered, not posted. One the user left in `(context).md` rather
-  than on a line is theirs: offer it as their overall comment in the batch,
+  than on a line is theirs: offer it as their general comment in the batch,
   seeded with their words, rather than posting it as a finding.
 - **`issue` and `leave` items** don't post. Offer `/anchor:issue` for each
   `issue` item, seeded with its reason.
@@ -787,13 +800,15 @@ The findings file entries use the DIFF contract's comment shape:
 
 If no comment cleared the bar, there is nothing to approve: report the review
 as local and stop. Otherwise lay out the batch with one **Review comment** item
-per comment and the **Overall comment** item, in the shapes
+per comment and the **General comment** item, in the shapes
 `${CLAUDE_PLUGIN_ROOT}/templates/batch-items.md` gives, and open it as the
 guide describes (`--skill review`, title `Comments on <CR_REF>: <CR_TITLE>`).
+Mark an item whose words are the user's (`origin: "reviewer"`, or a kept item
+with `"from": "you"`) `"from": "you"`, so its note opens 👤 and not 🤖.
 The manifest says these are the comments that will post on the CR, one file
 each: its `posts-on` line says where it posts, and the text below `---` is what
 posts, as-is unless edits are requested during this pass. No note posts: every
-note in the batch is context for the user (REVIEW-42). `comments/overall.md` is where the user writes an overall
+note in the batch is context for the user (REVIEW-42). `comments/general.md` is where the user writes a general
 comment if they want one; nothing posts there otherwise.
 
 Read the answer back as the guide says, answering its `questions` first
@@ -805,8 +820,14 @@ Read the answer back as the guide says, answering its `questions` first
   for the next batch, since a suggestion block replaces the lines it sits on. `change` redrafts it into another
   batch, with the kept ones held until that batch is approved too: approval of
   one batch is not approval of the next.
-- The overall item's `body`, with the placeholder line out, is `summary`; left
+- The general item's `body`, with the placeholder line out, is `summary`; left
   as it is, `summary` stays empty.
+- `CLARIFY=general` means the user wrote a question or more than one line there,
+  which may be meant for you rather than the author. Post nothing in the batch
+  yet. Quote what they wrote and ask with `AskUserQuestion` (header `General`):
+  **Post as written**, **It's for you** (act on it, or answer it as below, and
+  leave `summary` empty), or **Some of each** (they name what posts). Their own
+  words post once they've said so; anything you reword goes into another batch.
 - `rejected` posts nothing: report the review as local (REVIEW-10), say where
   the findings file is, and finish the batch.
 
@@ -819,7 +840,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-post.sh" --post \
 ```
 
 Everything posts at once: on GitHub as one batched review, on GitLab as one
-thread per comment, then the overall comment where the user wrote one.
+thread per comment, then the general comment where the user wrote one.
 `POST_ERROR=head-moved` means the author pushed while the review was open:
 report both SHAs and offer to re-run from Step 1, and never re-anchor by
 guessing. `POST_ERROR=unanchored` names a comment with no line that reached the
@@ -907,17 +928,38 @@ work as it is: say what it reported in one line and go on.
 
 ## Step 10: Report
 
-**After a post.** One line per finding: `#N <file:line> — suggestion posted` or
-`— thread posted`, whether the user's overall comment posted, and the CR URL.
-Name what did not post: dropped items, `leave` items, findings with no line to
-sit on, and issues filed. Close by naming the
-verdict as the user's to record:
+Report the outcome, never the bookkeeping. The Review status section, the
+ledger, the worktree, `(context).md`, and the cleanup in Step 9 are the skill's
+own, and a line about one tells the user nothing they can act on (REVIEW-41).
+Mention one only where it failed and the user has to do something about it.
+
+**After a post.** The comments are the review: they ask the author for changes,
+and the CR is now with the author. Say that, link the CR, and list what posted,
+one line each, `#N <file:line>` and what it asks for, with the general comment
+where there was one:
 
 ```text
-Comments posted. Recording a verdict is yours:
-  gh pr review <n> --approve          # or --request-changes
-  glab mr approve <iid>
+Sent <author> 5 comments on <CR_REF>, 3 of them suggestions they can apply.
 ```
+
+Then name only what the user might not expect: a kept item that couldn't post
+and why, or an issue filed (its link). They dropped the dropped ones themselves.
+
+Don't suggest approving a CR you just asked for changes on, and don't say that
+changes weren't requested: to the user, they were. The forge's own *changes
+requested* state is a separate setting this skill never touches (REVIEW-13). It
+matters only where a `critical` comment posted, since comments alone may not
+stop a merge; then add one line:
+
+```text
+These are comments, so they may not block the merge. To block it, choose Request changes on the CR's page.
+```
+
+**When nothing was there to post.** Say the review found nothing to send, and
+that approving is theirs, with the one command for this forge: `gh pr review <n>
+--approve` or `glab mr approve <iid>`. Where the user declined to post kept
+comments, say they stayed local and where they are (REVIEW-10), and leave the
+approval out.
 
 **After a self-review.** The user watched every round happen, so report only
 what they couldn't see (REVIEW-41), in at most three lines:

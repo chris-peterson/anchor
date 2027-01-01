@@ -137,11 +137,14 @@ revdiff_size() {
 
 # shellcheck disable=SC2154
 diff_tool_before() {
-  local repo repo_url
+  local repo repo_url="" here=""
   # Read where the review was asked from, before a --files review leaves it.
+  ! git rev-parse --show-toplevel >/dev/null 2>&1 || here=$(anchor_repo_name)
   repo=$(revdiff_detail repo)
-  if [[ -z "$repo" ]] && git rev-parse --show-toplevel >/dev/null 2>&1; then repo=$(anchor_repo_name); fi
-  repo_url=$(anchor_repo_web_url)
+  # The link is this checkout's, so a repo the caller names that isn't this one
+  # goes without: a link to the wrong project reads as the review's own.
+  [[ -n "$repo" && "$repo" != "$here" ]] || repo_url=$(anchor_repo_web_url)
+  repo="${repo:-$here}"
   [[ "$review_subject" != files ]] || revdiff_files_scratch
   revdiff_header "$repo" "$repo_url"
   revdiff_hints

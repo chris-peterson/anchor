@@ -341,7 +341,7 @@ source "$here/../scripts/lib/callout.sh"
 source "$here/../scripts/lib/hints.sh"
 # shellcheck source=../scripts/lib/verdict.sh
 source "$here/../scripts/lib/verdict.sh"
-{ printf '# Batch\n'; anchor_items_box; printf '| # | slug |\n|---|---|\n| 1 | one |\n'; } > "$work/batch-table.md"
+{ printf '# Batch\n'; anchor_items_box ""; printf '| # | slug |\n|---|---|\n| 1 | one |\n'; } > "$work/batch-table.md"
 REVDIFF_STUB_OUTPUT=$'## a.txt:2 (+)\n#1 seeded\n\n## a.txt:1 (+)\nabort'
 o=$(run --previous --annotations "$work/one-note.md")
 [ "$(verdict_of "$o")" = changes-requested ] || fail "in a review of items, a lone abort on an item's file is a note: $o"
@@ -414,16 +414,31 @@ grep -q 'done, nothing to add' "$work/own.context" || fail "--own-context keeps 
 ! grep -q 'Ask a question' "$work/read-off.md" || fail "anchor.hints=false drops the box's prose: $(cat "$work/read-off.md")"
 # shellcheck disable=SC2016
 grep -q '^│ `ZZ`' "$work/read-off.md" || fail "anchor.hints=false keeps the choices: $(cat "$work/read-off.md")"
-anchor_items_box > "$repo/(context).md"
+anchor_items_box "" > "$repo/(context).md"
 : > "$global"
 o=$(GIT_CONFIG_GLOBAL="$global" REVDIFF_STUB_CHOOSE="hide" REVDIFF_STUB_OUTPUT=$'## a.txt:2 (+)\nseeded' run --previous --annotations "$work/one-note.md" 2>/dev/null)
 [ "$(sed -n 's/^REVIEW_HINTS_HIDDEN=//p' <<<"$o")" = true ] || fail "a dismissal in a review of items hides the hints: $o"
-(GIT_CONFIG_GLOBAL="$global" anchor_items_box) > "$work/items-off.md"
+(GIT_CONFIG_GLOBAL="$global" anchor_items_box "") > "$work/items-off.md"
 # shellcheck disable=SC2016
-grep -qF -- '- skip it: say `skip`' "$work/items-off.md" || fail "how to answer an item isn't a hint: $(cat "$work/items-off.md")"
+grep -qF -- '- skip it: say `-` or `skip`' "$work/items-off.md" || fail "how to answer an item isn't a hint: $(cat "$work/items-off.md")"
 rm -f "$repo/(context).md"
 unset REVDIFF_STUB_CHOOSE; REVDIFF_STUB_OUTPUT=""
 ok "revdiff: --own-context keeps the caller's context file and lists (hints).md beside it, and one key hides them all"
+
+# DIFF-53: a review whose caller wrote the context file and preloaded no notes
+# returns the reviewer's in a file too, the choice left out, and an empty set
+# where they left none.
+(cd "$repo" && anchor_review_box "done, nothing to add" "done, stop") > "$repo/(context).md"
+o=$(REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT=$'## a.txt:2 (+)\nrename this' REVDIFF_STUB_CHOOSE="" run --previous --own-context review-read)
+returned=$(sed -n 's/^REVIEW_RETURNED=//p' <<<"$o")
+[ -f "$returned" ] || fail "--own-context returns the notes in a file: $o"
+[ "$(jq -c 'map([.file, .startLine, .body])' "$returned")" = '[["a.txt",2,"rename this"]]' ] || fail "the file holds the reviewer's note: $(cat "$returned")"
+o=$(REVDIFF_STUB_RC=10 REVDIFF_STUB_OUTPUT="" REVDIFF_STUB_CHOOSE=accept run --previous --own-context review-read)
+returned=$(sed -n 's/^REVIEW_RETURNED=//p' <<<"$o")
+[ "$(jq -c . "$returned")" = '[]' ] || fail "nothing to add returns an empty set, not the choice: $o"
+rm -f "$repo/(context).md"
+! grep -q '^REVIEW_RETURNED=' <<<"$(REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT="" run --previous)" || fail "a review with no notes file of its caller's reports none"
+ok "revdiff: --own-context lands the reviewer's notes in REVIEW_RETURNED"
 
 # removed-side marker (-)
 md=$'## a.txt:2 (-)\nthis deletion looks wrong'
@@ -789,6 +804,10 @@ named_as "widget: review: other#4: Retry uploads" "$widget" --previous --title '
 named_as "widget: review: Two lines" "$widget" --files "$work/current.md" "$work/draft.md" --title $'Two\nlines'
 # --repo names the project under review, not the one the session is in.
 named_as "widget: review: second" "$repo" --repo "$widget" --previous
+named_as "widget: review: Retry uploads" "$repo" --repo "$widget" --files "$work/current.md" "$work/draft.md" --title 'widget: Retry uploads'
+# A draft for a repo with no checkout here is named by its caller.
+named_as "other: review: #4: Retry uploads" "$widget" --files "$work/current.md" "$work/draft.md" \
+  --title 'other#4: Retry uploads' --detail repo=other
 # A batch is laid out in a scratch repo with no origin, so it takes the caller's.
 batch_tree="$work/batch/tree"
 git clone --quiet "$repo" "$batch_tree"
@@ -798,6 +817,21 @@ printf '## new.md\nnew issue\n' > "$work/batch-notes.md"
 named_as "widget: review: 6 new Issues" "$widget" --repo "$batch_tree" HEAD --untracked \
   --annotations "$work/batch-notes.md" --title '6 new Issues'
 ok "a review's pane is named for its project and subject"
+
+# DIFF-40: a --files review's header names the repo --repo gives it, linked, and
+# a repo only its caller names, without the link of the checkout it runs in.
+git -C "$widget" remote set-url origin https://github.com/acme/widget.git
+export REVDIFF_STUB_RC=0 REVDIFF_STUB_OUTPUT="" REVDIFF_TREE_CAPTURE="$work/header"
+run --repo "$widget" --skill prepare-review --mode diff --files "$work/current.md" "$work/draft.md" --detail branch=retry >/dev/null
+# shellcheck disable=SC2016
+grep -qxF '[widget](https://github.com/acme/widget) on `retry`' "$work/header.context" || fail "--repo names a --files review's repo: $(cat "$work/header.context")"
+run --repo "$widget" --skill issue --mode diff --files "$work/current.md" "$work/draft.md" --detail repo=widget >/dev/null
+grep -qxF '[widget](https://github.com/acme/widget)' "$work/header.context" || fail "this checkout's own repo keeps its link: $(cat "$work/header.context")"
+run --repo "$widget" --skill issue --mode diff --files "$work/current.md" "$work/draft.md" --detail repo=other >/dev/null
+# shellcheck disable=SC2016
+grep -qxF '`other`' "$work/header.context" || fail "another repo is named without this one's link: $(cat "$work/header.context")"
+unset REVDIFF_TREE_CAPTURE
+ok "a --files review's header names the repo it is for, and links only its own"
 
 # rc 1 -> no-verdict (tool error)
 export REVDIFF_STUB_RC=1 REVDIFF_STUB_OUTPUT=""; o=$(run --previous); j=$(json_of "$o")

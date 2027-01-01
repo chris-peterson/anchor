@@ -10,7 +10,7 @@
 #
 #   {
 #     "cr":       {"url": "…", "headSha": "…"},
-#     "summary":  "the reviewer's own overall comment, verbatim; empty for none",
+#     "summary":  "the reviewer's own general comment, verbatim; empty for none",
 #     "comments": [
 #       {"body": "…", "target": "line", "file": "src/x.js",
 #        "startLine": 42, "endLine": 42, "side": "new", "origin": "reviewer"}
@@ -27,7 +27,7 @@
 # diff review-cr.sh wrote, so the preview and the post sort the findings the
 # same way.
 #
-# The summary is the reviewer's overall comment, written by them and posted as
+# The summary is the reviewer's general comment, written by them and posted as
 # they wrote it. Nothing is added to it, and an empty one posts nothing.
 #
 # Head-SHA guard: `cr.headSha` was pinned by review-cr.sh when the diff was
@@ -108,15 +108,36 @@ jq -e . "$findings" >/dev/null 2>&1 || fail "findings file is not valid JSON: $f
 
 # Each hunk as {file, side, from, to}: the new side's lines for "new", the old
 # side's for "old". A line comment both forges accept sits inside one of these.
-hunks=$(awk '
-  /^\+\+\+ / { f = $2; sub(/^b\//, "", f); next }
-  /^--- /     { o = $2; sub(/^a\//, "", o); next }
+# A renamed file's old side goes by either name, since a viewer lists the file
+# under its new one. $diff_lines gets every line of every hunk as `<old path>
+# <new path> <old line> <new line>`, unit-separated, with the number empty on a
+# side the line isn't on. Lines are counted off each hunk's header, so an added
+# `++ x` or a removed `-- x` isn't taken for a file header.
+diff_lines=$(anchor_tmpfile "cr-review-lines" tsv)
+hunks=$(awk -v lines="$diff_lines" '
+  function path(p) { sub(/\t$/, "", p); sub(/^[ab]\//, "", p); return p }
+  function hunk(file, side, from, count) {
+    if (count > 0) printf "{\"file\":\"%s\",\"side\":\"%s\",\"from\":%d,\"to\":%d}\n", file, side, from, from + count - 1
+  }
+  function row(l, r) { printf "%s\037%s\037%s\037%s\n", o, n, l, r > lines }
+  oc > 0 || nc > 0 {
+    c = substr($0, 1, 1)
+    if (c == "+")       { row("", ns++); nc-- }
+    else if (c == "-")  { row(os++, ""); oc-- }
+    else if (c != "\\") { row(os++, ns++); oc--; nc-- }
+    next
+  }
+  /^--- /     { o = path(substr($0, 5)); next }
+  /^\+\+\+ /  { n = path(substr($0, 5))
+                if (o == "/dev/null") o = n
+                if (n == "/dev/null") n = o
+                next }
   /^@@ / {
     split($2, a, ","); split($3, b, ",")
     os = substr(a[1], 2) + 0; oc = (a[2] == "" ? 1 : a[2] + 0)
     ns = substr(b[1], 2) + 0; nc = (b[2] == "" ? 1 : b[2] + 0)
-    if (nc > 0) printf "{\"file\":\"%s\",\"side\":\"new\",\"from\":%d,\"to\":%d}\n", f, ns, ns + nc - 1
-    if (oc > 0) printf "{\"file\":\"%s\",\"side\":\"old\",\"from\":%d,\"to\":%d}\n", (o == "/dev/null" ? f : o), os, os + oc - 1
+    hunk(n, "new", ns, nc); hunk(o, "old", os, oc)
+    if (o != n) hunk(n, "old", os, oc)
   }
 ' "$diff_file" | jq -s -c .)
 
@@ -146,7 +167,7 @@ if [[ "$mode" == preview ]]; then
   else
     jq -r 'to_entries[] | "### \(.key + 1). \(.value.file):\(.value.startLine)\(if (.value.endLine // .value.startLine) != .value.startLine then "-" + ((.value.endLine)|tostring) else "" end) (\(.value.side // "new"))\n\n\(.value.body)\n"' <<<"$anchored"
   fi
-  echo "## Overall comment"
+  echo "## General comment"
   echo
   if [[ -z "$summary" ]]; then echo "_none_"; else printf '%s\n' "$summary"; fi
   if [[ "$loose_count" -gt 0 ]]; then
@@ -209,6 +230,12 @@ post_summary() {
   posted_summary=1
 }
 
+# The diff's own row for line <line> of <file> on <side>, in $diff_lines' shape.
+diff_line() {
+  awk -F'\037' -v f="$1" -v side="$2" -v l="$3" '
+    side == "old" ? ($3 == l && ($1 == f || $2 == f)) : ($4 == l && $2 == f) { print; exit }' "$diff_lines"
+}
+
 # One inline thread, from a single findings entry passed as compact JSON.
 post_one() {
   local entry="$1" path payload file start end gh_side
@@ -231,16 +258,25 @@ post_one() {
     gitlab)
       # A flat -F "position[...]" is silently dropped and the note lands
       # unanchored, so the position goes in as one JSON document.
+      # GitLab finds the line by its number on each side it is on: the new one
+      # alone for an added line, the old one alone for a removed line, both for an
+      # unchanged one. Missing either, it refuses the note (`line_code can't be
+      # blank`). A renamed file needs its old path too, or GitLab compares the new
+      # one alone and sees an added file. The diff says which, not the finding.
       payload=$(anchor_tmpfile "cr-review-discussion" json)
+      local old_path new_path old_line new_line at
+      at=$(diff_line "$file" "$([[ "$gh_side" == LEFT ]] && echo old || echo new)" "$end")
+      [[ -n "$at" ]] || fail "the diff has no line ${end} of ${file} to put the thread on"
+      IFS=$'\x1f' read -r old_path new_path old_line new_line <<<"$at"
       jq -n --argjson e "$entry" \
-        --arg base "$base_sha" --arg start_sha "$start_sha" --arg head "$pinned" '
-        ($e.endLine // $e.startLine) as $line
-        | {body: $e.body,
-           position: ({position_type: "text", base_sha: $base,
-                       start_sha: $start_sha, head_sha: $head,
-                       new_path: $e.file, old_path: $e.file}
-                      + (if ($e.side // "new") == "old"
-                         then {old_line: $line} else {new_line: $line} end))}
+        --arg base "$base_sha" --arg start_sha "$start_sha" --arg head "$pinned" \
+        --arg op "$old_path" --arg np "$new_path" --arg ol "$old_line" --arg nl "$new_line" '
+        {body: $e.body,
+         position: ({position_type: "text", base_sha: $base,
+                     start_sha: $start_sha, head_sha: $head,
+                     new_path: $np, old_path: $op}
+                    + (if $ol == "" then {} else {old_line: ($ol | tonumber)} end)
+                    + (if $nl == "" then {} else {new_line: ($nl | tonumber)} end))}
       ' > "$payload"
       local out
       out=$(gl_api -X POST "projects/${gl_project}/merge_requests/${cr_iid}/discussions" \

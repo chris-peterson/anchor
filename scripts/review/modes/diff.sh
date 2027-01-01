@@ -356,10 +356,14 @@ emit_review() {
   rm -f "$out_file" "$err_file" "$desc_file" "$choice_file" "$palette_file"
   [[ -z "${review_items:-}" ]] || rm -f "$review_preload"
   ! declare -F diff_tool_cleanup >/dev/null || diff_tool_cleanup
-  # The set of notes the reviewer left, kept beside the ones that were preloaded
-  # so a caller compares the two from files rather than from this output line.
-  if [[ -n "${review_annotations:-}" ]]; then
-    local returned_file="${review_annotations%.md}.returned.json"
+  # The set of notes the reviewer left, for a caller that reads them from a file
+  # rather than from this output line: kept beside the ones that were preloaded,
+  # to compare the two, or in a file of its own where the caller wrote the
+  # context file and preloaded none.
+  if [[ -n "${review_annotations:-}${review_own_context:-}" ]]; then
+    local returned_file
+    if [[ -n "${review_annotations:-}" ]]; then returned_file="${review_annotations%.md}.returned.json"
+    else returned_file=$(anchor_tmpfile anchor-review-returned json); fi
     printf '%s\n' "$returned" > "$returned_file"
     echo "REVIEW_RETURNED=$returned_file"
   fi

@@ -126,7 +126,7 @@ When the CR lives in a repo other than the session's cwd (you're in repo A, the 
 
 **With B given as a path**, that path is the checkout; there's nothing to resolve.
 
-Either way, thread the checkout through every later command — the harness resets cwd between Bash calls, so each one needs it again: `prepare-review.sh --repo <path>`, `deep-links.sh --repo <path>`, `git -C <path>`, `-R <owner/name>` on `gh`/`glab` subcommands, and the URL-encoded project for `:fullpath` (plus `--hostname <host>`) on `glab api`, which has no `-R`. The full threading rules are in `${CLAUDE_PLUGIN_ROOT}/guides/forge-cookbook.md`.
+Either way, thread the checkout through every later command — the harness resets cwd between Bash calls, so each one needs it again: `prepare-review.sh --repo <path>`, `deep-links.sh --repo <path>`, `review-diff.sh --repo <path>` (the review is labeled with the repo it runs in, so without it the author is asked to approve this description under the session repo's name), `git -C <path>`, `-R <owner/name>` on `gh`/`glab` subcommands, and the URL-encoded project for `:fullpath` (plus `--hostname <host>`) on `glab api`, which has no `-R`. The full threading rules are in `${CLAUDE_PLUGIN_ROOT}/guides/forge-cookbook.md`.
 
 `--cr <iid|url>` resolves a CR that isn't the checkout's branch — updating an MR while the checkout sits on a WIP branch. The deep-link and diff steps still read the checkout's branch, and `--write` refuses a CR whose source branch isn't the checkout's, so point `--repo` at a checkout on the CR's branch to write its description.
 
@@ -300,7 +300,7 @@ Draft the description following the section template in `${CLAUDE_PLUGIN_ROOT}/t
 
 **Mark which tree each sentence describes.** The description spans the target branch before and after the merge, and the tense says which: past, or a *Before this change* marker, for the tree the CR changes; present for what the CR does and for what holds on both sides. Read each sentence against the tree after the merge before the draft goes to review; one that's false there describes the before-state and has to say so. The rule, its test, and a worked pair are *Tense in the body* in `${CLAUDE_PLUGIN_ROOT}/templates/commit-message.md`; the CR template's Context section applies it to descriptions.
 
-**Ordering dependency (when Step 2 captured one).** Where the forge will hold the order, leave it to the forge: the description doesn't restate a dependency the forge shows beside it. That covers GitLab, where Step 4 links every predecessor as a merge request dependency, in this project or another, and a GitHub PR this run opens stacked on its predecessor (`STACK_CR_IID`), which Step 4 links into the stack. A GitHub stack holds only PRs in one repository, since each targets the branch of the one below, so a predecessor in another repository is never in it. Only where the forge has nothing to hold it — a GitHub predecessor the PR isn't stacked on, another repository's included — add, near the top of Context, a bare, autolinking reference, `Depends on #<num>`, and nothing more. "Depends on" already says which merges first, and whether the forge enforces that order is a fact about the tooling, not about the change, so the description doesn't narrate it. A predecessor in another project needs its full reference, `<owner>/<repo>#<num>` (or `<group>/<project>!<iid>`), or its URL: a bare `#<num>` links to that number in *this* project. On a pre-existing CR, keep whatever its description already says about the order. If Step 4's link doesn't take, it adds the line then.
+**Ordering dependency (when Step 2 captured one).** Where the forge will hold the order, leave it to the forge: the description doesn't restate a dependency the forge shows beside it. That covers GitLab, where Step 4 links every predecessor as a merge request dependency, in this project or another, and a GitHub PR this run opens stacked on its predecessor (`STACK_CR_IID`), which Step 4 links into the stack. A GitHub stack holds only PRs in one repository, since each targets the branch of the one below, so a predecessor in another repository is never in it. Only where the forge has nothing to hold it — a GitHub predecessor the PR isn't stacked on, another repository's included — add, near the top of Context, a bare, autolinking reference, `Depends on #<num>`, and nothing more. "Depends on" already says which merges first, and whether the forge enforces that order is a fact about the tooling, not about the change, so the description doesn't narrate it. A predecessor in another project needs its full reference, `<owner>/<repo>#<num>` (or `<group>/<project>!<iid>`), or its URL: a bare `#<num>` links to that number in *this* project. On a pre-existing GitLab CR, a `Depends on` line or section in the current description names a predecessor: capture it like one from Step 2, leave the line out of the draft, and let Step 4 link it. On a pre-existing GitHub CR, keep the line, since nothing else may hold the order. If Step 4's link doesn't take, it adds the line then. **What the order does to this CR is not the order**: a pipeline that fails until the predecessor publishes an image is something the reviewer will run into, so say that where it helps them, without a `Depends on` lead-in.
 
 **Deep-link construction (Review guide).** Always deep-link to the actual line, not just the file — reviewers should be one click away from the change. **Write a placeholder, not a URL:** `` [`<path>`](anchor:<path>#<token>) ``, where the token is a distinctive literal substring of the line you're pointing at (an identifier, a flag, a heading's text). Use the angle-bracket form — `` [`<path>`](<anchor:<path>#<token>>) `` — when the token carries spaces, parentheses, or a generic's `<` and `>` (`Task<int> Run`), and drop the `#<token>` for a file-level link. Step 4 resolves each token to its line and writes the forge URL in.
 
@@ -353,6 +353,13 @@ The description gets pasted into a markdown renderer, so rendering bugs are user
   ```
 
   It's a backstop for the composition rules, not a substitute for them. It reports only placeholders the template itself carries, so a comment or an angle bracket you wrote doesn't trip it. Each `PLACEHOLDER <line> <token>` is a slot drafting missed: replace it, or remove the line. It exits non-zero until none remain. Each `CHECKBOX <line> <state>` is a box to confirm you settled from evidence, whatever state it shows; the script reports the state, it doesn't vouch for it. Add the items you dropped as unverifiable to the review manifest so the author can restore one they can vouch for.
+- **No line says how small the change is, and none repeats dependency metadata (provided the underlying forge supports it, e.g. GitLab):**
+
+  ```bash
+  bash "${CLAUDE_PLUGIN_ROOT}/scripts/prose-check.sh" --forge <FORGE> <DESC_DRAFT_PATH>
+  ```
+
+  It exits non-zero with one `PROSE <line> <kind> <phrase>` per finding. `minimizer`: say what to look for there instead, or leave the bare link; swapping in a synonym for *the only change* is the same claim. `dependency`: remove the line and let Step 4 link the predecessor (Step 3, "Ordering dependency"). Fix and re-run until it's clean. A `minimizer` phrase that isn't about this change's size, such as one quoting the product, may stay. It knows a short list of phrasings, so still read the draft against `${CLAUDE_PLUGIN_ROOT}/guides/loaded-framing.md`. Leave out `--forge` when `FORGE=none`.
 - **Every deep link is an `anchor:` placeholder** — no line numbers, no hand-built anchors (Step 3).
 - **Resolve the placeholders before the review opens.** Every token has to name exactly one changed line, and that is checkable without a CR:
 
@@ -369,7 +376,7 @@ The description gets pasted into a markdown renderer, so rendering bugs are user
 The description review runs when a review tool is available. Run it as the review loop in `${CLAUDE_PLUGIN_ROOT}/guides/running-a-review.md` describes — probe, background launch, manifest, chat feedback while it's open, reading the verdict. What's particular to a CR description:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill prepare-review --probe \
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill prepare-review --probe [--repo <path>] \
   --files <CURRENT_DESC_PATH> <DESC_DRAFT_PATH> \
   --title '<CR_REFERENCE>: <CR_TITLE>' \
   --detail branch=<BRANCH> --detail CR=<CR_URL>
@@ -379,7 +386,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill prepare-review --pro
 - `REVIEW_MODE=edit` — a first description (empty `CURRENT_DESC_PATH`) where the user set `anchor.draft.mode` to `edit` (`REVIEW_MODE_SOURCE=config`), or where revdiff can't open but an editor can (`REVIEW_MODE_CONFIGURED=diff`). It opens in the user's editor and whatever they save *is* the description.
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill prepare-review --mode <REVIEW_MODE> --files \
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill prepare-review --mode <REVIEW_MODE> [--repo <path>] --files \
   <CURRENT_DESC_PATH> <DESC_DRAFT_PATH> --name '<CR_REFERENCE>' \
   --title '<CR_REFERENCE>: <CR_TITLE>' \
   --detail branch=<BRANCH> --detail CR=<CR_URL>

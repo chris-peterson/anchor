@@ -24,7 +24,7 @@ mkdir -p "$work/bin"
 cat > "$work/bin/revdiff" <<'EOF'
 #!/usr/bin/env bash
 [ "${1:-}" != --version ] || { echo "version: ${REVDIFF_STUB_VERSION:-v1.14.0}"; exit 0; }
-[ "${1:-}" = --dump-keys ] && printf '%s\n' 'map ] next_hunk' 'map [ prev_hunk' 'map a confirm' 'map A annotate_file'
+[ "${1:-}" = --dump-keys ] && printf '%s\n' 'map ] next_hunk' 'map [ prev_hunk' 'map a confirm' 'map A annotate_file' 'map x delete_annotation'
 exit 0
 EOF
 chmod +x "$work/bin/revdiff"
@@ -131,10 +131,11 @@ notes=$(val NOTES "$o")
 grep -qx '## a.txt:1 ( )' "$notes" || fail "item 1 sits above line 2, on unchanged line 1: $(cat "$notes")"
 grep -qx '## a.txt:8 ( )' "$notes" || fail "item 2 sits above its insertion: $(cat "$notes")"
 grep -qx '## a.txt:10 ( )' "$notes" || fail "item 3 sits above line 11, near the insertion: $(cat "$notes")"
-grep -qx '💡 #3 rename-ten · important · proposed' "$notes" || fail "a proposal's header names its status"
-grep -qx '💡 #1 upper-two · nit' "$notes" || fail "an applied item's header carries no status"
+grep -qx '💡 #3 (important, proposed) Callers read it by name; renaming touches two files.' "$notes" || fail "a proposal's note names its status: $(cat "$notes")"
+grep -qx '💡 #1 (nit) Matches the heading style.' "$notes" || fail "an applied item's note carries no status: $(cat "$notes")"
 grep -qx 'Also: c.txt.' "$notes" || fail "an item's other sites are named in its one note: $(cat "$notes")"
-! grep -q '^## c.txt' "$notes" || fail "a later site gets no note of its own: $(cat "$notes")"
+! grep -q '^## c.txt' "$notes" || fail "a later site in a file the pass doesn't change gets no note of its own: $(cat "$notes")"
+! grep -q 'goes to the author' "$notes" || fail "a round on your own CR posts nothing, so no note says it will: $(cat "$notes")"
 table="$root/(context).md"
 grep -qx '| 1 | upper-two | nit | in the diff | Line 2 reads \\| better upper |' "$table" || fail "table row 1: $(cat "$table")"
 grep -qx '| 3 | rename-ten | important | proposed | Line 10 should be renamed |' "$table" || fail "table row 3"
@@ -151,8 +152,11 @@ boxed "$table" | grep -qF -- 'Answer each item on its note:' \
   || fail "the items pass says how to answer an item: $(cat "$table")"
 [[ "$(val ROUND_FROM "$o")" == "$head" ]] || fail "the items pass diffs from the CR head: $o"
 # shellcheck disable=SC2016
-sed -n '/^╭─ Review /,/^╰/p' "$table" | grep -qF -- '- skip it: say `skip`' \
-  || fail "the Review box says how to skip an item: $(cat "$table")"
+boxed "$table" | grep -qF -- '- skip it: delete the note (`x`), or say `-` or `skip`' \
+  || fail "the Review box says how to skip an item, naming the key bound to deleting a note: $(cat "$table")"
+# shellcheck disable=SC2016
+boxed "$table" | grep -qF -- '- accept it: do nothing, or say `+`' \
+  || fail "the Review box says how to accept an item: $(cat "$table")"
 # shellcheck disable=SC2016
 boxed "$table" | grep -qF -- '`q` done, then confirm' \
   || fail "the Review box says how to finish: $(cat "$table")"
@@ -172,7 +176,7 @@ o=$(round_cmd seed --dir "$dir" --pass items --items "$bad" || true)
 [[ "$(val ROUND_ERROR "$o")" == *"b.txt: not changed in this review"* ]] || fail "a whole-file note on an unchanged file should be refused: $o"
 jq '.items[2].sites = [{"file": "b.txt", "line": 1}]' "$items" > "$bad"
 o=$(round_cmd seed --dir "$dir" --pass items --items "$bad")
-grep -qF '### 💡 #3 rename-ten · important · proposed at `b.txt:' "$table" \
+grep -qF '### 💡 #3 rename-ten at `b.txt:' "$table" \
   || fail "a proposal on a file the pass doesn't change goes to the table: $(cat "$table")"
 jq '.items[0].sites = [{"file": "a.txt", "line": 99}]' "$items" > "$bad"
 o=$(round_cmd seed --dir "$dir" --pass items --items "$bad" || true)
@@ -187,6 +191,19 @@ o=$(round_cmd seed --dir "$dir" --pass items --items "$bad" || true)
 [[ "$(val ROUND_ERROR "$o")" == *"#2 c.txt: shares its note's place with #1"* ]] && fail "only an item's first site gets a note, so a later one shares no place: $o"
 round_cmd seed --dir "$dir" --pass items --items "$items" >/dev/null
 ok "seed: a note revdiff would drop is refused before the review opens"
+
+# Every drafted edit has a note on it: one no item's sites name is refused, so
+# the reviewer never meets an edit nobody explains.
+jq '.items |= map(select(.id != 2))' "$items" > "$bad"
+o=$(round_cmd seed --dir "$dir" --pass items --items "$bad" || true)
+[[ "$(val ROUND_ERROR "$o")" == "a.txt:9: drafted with no note on it; add the line to the sites of the item it belongs to" ]] \
+  || fail "a drafted edit with no note should be refused by its line: $o"
+echo '{"items": []}' > "$bad"
+o=$(round_cmd seed --dir "$dir" --pass items --items "$bad" || true)
+[[ "$(val ROUND_ERROR "$o")" == *"a.txt:2: drafted with no note"*"a.txt:9: drafted with no note"* ]] \
+  || fail "drafted edits with no item at all should be refused too: $o"
+round_cmd seed --dir "$dir" --pass items --items "$items" >/dev/null
+ok "seed: a drafted edit no note sits on is refused"
 
 # ============================ read =======================================
 
@@ -215,6 +232,11 @@ jq '[.[] | {body, target:"line", file, startLine:.line, endLine:.line, side}]
 o=$(round_cmd read --dir "$dir" --returned "$returned.words")
 [[ "$(val DROP "$o")" == 1 && "$(val KEEP "$o")" == "2,3" && "$(val ADDED "$o")" == 0 ]] \
   || fail "answer words: $o"
+jq '[.[] | {body, target:"line", file, startLine:.line, endLine:.line, side}]
+    | map(if (.body | startswith("💡 #1")) then .body += "\n-" elif (.body | startswith("💡 #2")) then .body += "\n+" else . end)' \
+  "$dir/notes.json" > "$returned.signs"
+o=$(round_cmd read --dir "$dir" --returned "$returned.signs")
+[[ "$(val DROP "$o")" == 1 && "$(val KEEP "$o")" == "2,3" && -z "$(val CHANGE "$o")" ]] || fail "a bare - drops and a bare + keeps: $o"
 ok "read: a note answered with drop drops its item, and one answered with a yes keeps it"
 
 # A note that asks something is a question for the agent, wherever it sits: on
@@ -310,8 +332,8 @@ ledger=$(val ROUND_LEDGER "$o")
 [[ "$(val ROUND_N "$o")" == 1 && "$(val ROUND_PERCENT "$o")" == 33.3 && "$(val ROUND_LINES "$o")" == "+1 -0" ]] \
   || fail "round 1 summary: $o"
 # item 1's row and item 3's note were deleted; item 2's edited note runs to
-# header, reason, blank, Also, and the added line
-[[ "$(jq '.rounds[0].notes | "\(.dropped) \(.added) \(.lines)"' -r "$ledger")" == "2 1 6" ]] \
+# its reason, blank, Also, and the added line
+[[ "$(jq '.rounds[0].notes | "\(.dropped) \(.added) \(.lines)"' -r "$ledger")" == "2 1 5" ]] \
   || fail "round 1 notes: $(jq -c '.rounds[0].notes' "$ledger")"
 [[ "$(jq -r '.rejected | map(.slug) | join(",")' "$ledger")" == "upper-two,rename-ten" ]] \
   || fail "a dropped item is remembered as rejected: $(jq -c '.rejected' "$ledger")"
@@ -369,13 +391,24 @@ o=$(round_cmd seed --dir "$dir" --pass items --items "$wt_items" --title "Review
 n1=$(jq -c '.[] | select(.id == 1)' "$dir/notes.json"); n2=$(jq -c '.[] | select(.id == 2)' "$dir/notes.json")
 [[ "$(jq -r '"\(.line) \(.side)"' <<<"$n1")" == "3 new" && "$(jq -r '"\(.line) \(.side)"' <<<"$n2")" == "10 new" ]] \
   || fail "each note sits just above the drafted lines it is about, which the diff shows: $n1 $n2"
-jq -r .body <<<"$n2" | head -1 | grep -q '^💡 #2 spell-out · suggestion$' || fail "a suggestion's note is headed 💡: $n2"
-jq -r .body <<<"$n2" | grep -q '^The rest are words\.' || fail "the note says why: $n2"
+jq -r .body <<<"$n2" | head -1 | grep -qx '💡 #2 The rest are words\.' \
+  || fail "a suggestion's note opens with 💡, its number, and why, leaving the slug and severity to the table: $n2"
 ! jq -r .body <<<"$n2" | grep -q 'None of it is in this diff' || fail "the note no longer describes the fix in words: $n2"
-jq -r '.[] | select(.id == 6) | .body' "$dir/notes.json" | head -1 | grep -q '^💡 #6 ask · suggestion · proposed$' \
+jq -r '.[] | select(.id == 6) | .body' "$dir/notes.json" | head -1 | grep -qx '💡 #6 (proposed) Why spell out five?' \
   || fail "a proposal is headed 💡 too: $(cat "$dir/notes.json")"
 grep -q 'This diff is only the fixes' "$root/(context).md" || fail "the table says the diff is only the suggestions: $(cat "$root/(context).md")"
-grep -q '| 2 | spell-out | suggestion | in the diff |' "$root/(context).md" || fail "the table marks a fix as in the diff: $(cat "$root/(context).md")"
+{ grep -q '| 1 | two-lines | suggestion | in the diff, posts as a suggestion block |' "$root/(context).md" \
+  && grep -q '| 2 | spell-out | suggestion | in the diff, nowhere to post |' "$root/(context).md"; } \
+  || fail "the table says what a fix posts as: $(cat "$root/(context).md")"
+grep -q 'None of it is committed or pushed' "$root/(context).md" || fail "the table says the edits are nobody's branch: $(cat "$root/(context).md")"
+[[ "$(val ITEM_POSTS "$o")" == $'1 suggestion\n2 none\n6 comment' ]] || fail "seed says what each item posts as: $o"
+[[ "$(jq -r .body <<<"$n1")" == *$'\nKeep it and it goes to the author as a suggestion block they can apply. You approve the exact text in the next pass.' ]] \
+  || fail "a one-run fix says it becomes a suggestion block: $n1"
+# The CR's diff shows lines 2 to 8, so a fix to 9 and 10 has no line to post on.
+[[ "$(jq -r .body <<<"$n2")" == *"diff shows no line of this, so it can't post there."* ]] \
+  || fail "a fix off the CR's diff says it can't post: $n2"
+[[ "$(jq -r '.[] | select(.id == 6) | .body' "$dir/notes.json")" == *$'\nKeep it and it goes to the author as a comment. '* ]] \
+  || fail "a proposal says it becomes a comment: $(cat "$dir/notes.json")"
 # shellcheck disable=SC2016
 grep -q 'only once you approve the exact text' "$root/(context).md" \
   || fail "a round on someone else's CR posts nothing unapproved: $(cat "$root/(context).md")"
@@ -383,7 +416,7 @@ grep -q 'only once you approve the exact text' "$root/(context).md" \
 GIT_CONFIG_GLOBAL="$work/hints-off" git config --global anchor.hints false
 GIT_CONFIG_GLOBAL="$work/hints-off" round_cmd seed --dir "$dir" --pass items --items "$wt_items" --title "Review of #9: Theirs" >/dev/null
 # shellcheck disable=SC2016
-grep -qF -- '- skip it: say `skip`' "$root/(context).md" || fail "how to answer an item stays with the hints off: $(cat "$root/(context).md")"
+grep -qF -- '- skip it: ' "$root/(context).md" || fail "how to answer an item stays with the hints off: $(cat "$root/(context).md")"
 grep -q '^╭─ Review ' "$root/(context).md" || fail "the round keeps the Review box: $(cat "$root/(context).md")"
 ok "seed: on someone else's CR the items pass shows only the suggested fixes, each with a 💡 note saying why"
 
@@ -414,16 +447,77 @@ if ! { [[ "$(val REVERTED "$o")" == 2 && ! -e "$dir/items/2.patch" ]] && grep -q
 fi
 ok "read: a kept 💡 note keeps its item, and dropping one reverts its draft alone"
 
-printf 'more\n' >> "$root/b.txt"; sed -i.bak 's/^line 1$/line one/' "$root/a.txt"; rm -f "$root/a.txt.bak"
+printf 'more\n' >> "$root/b.txt"; sed -i.bak 's/^line 7$/line seven/' "$root/a.txt"; rm -f "$root/a.txt.bak"
 round_cmd record --dir "$dir" --id 3 >/dev/null
 o=$(round_cmd suggest --dir "$dir" --id 3 --forge github)
 [[ "$(val SUGGESTIBLE "$o")" == 0 ]] || fail "a two-file fix is not a suggestion: $o"
 ok "suggest: a fix across files stays a thread"
 
+# A fix in several places: its first edit carries the reason, and each other one
+# a line pointing back, so every edit has a note and answers for the whole fix.
+jq '.items |= (map(select(.id != 2)) + [{id:3, slug:"two-files", severity:"suggestion", status:"applied", finding:"Two files",
+  reason:"They go together.", sites:[{file:"a.txt", line:9}, {file:"b.txt", line:2}]}])' "$wt_items" > "$work/wt-multi.json"
+o=$(round_cmd seed --dir "$dir" --pass items --items "$work/wt-multi.json")
+[[ "$(val NOTE_COUNT "$o")" == 4 ]] || fail "each edit of a fix has a note: $o"
+[[ "$(jq -r '[.[] | select(.id == 3) | .file] | join(" ")' "$dir/notes.json")" == "a.txt b.txt" ]] || fail "one on each file: $(cat "$dir/notes.json")"
+[[ "$(jq -r '[.[] | select(.id == 3)][1].body' "$dir/notes.json")" == $'💡 #3 (2/2) Same fix as a.txt:8.\nAn answer here is for the whole fix.' ]] \
+  || fail "a later edit points at the line the note with the reason shows on: $(cat "$dir/notes.json")"
+[[ "$(val ITEM_POSTS "$o")" == *"3 comment"* ]] || fail "a fix in two files posts as a comment: $o"
+[[ "$(jq -r '[.[] | select(.id == 3)][0].body' "$dir/notes.json")" == *"as a comment describing the fix, not a suggestion block, since it changes 2 hunks across 2 files."* ]] \
+  || fail "and says why: $(cat "$dir/notes.json")"
+jq '[.[] | {body, target:"line", file, startLine:.line, endLine:.line, side}]' "$dir/notes.json" > "$returned.multi"
+o=$(round_cmd read --dir "$dir" --returned "$returned.multi")
+[[ "$(val KEEP "$o")" == "1,6,3" ]] || fail "every note left alone keeps the fix: $o"
+o=$(round_cmd read --dir "$dir" --returned <(jq 'map(select(.file != "b.txt"))' "$returned.multi"))
+[[ "$(val DROP "$o")" == 3 && "$(val KEEP "$o")" == "1,6" ]] || fail "deleting the note on any edit drops the whole fix: $o"
+o=$(round_cmd read --dir "$dir" --returned <(jq 'map(if .file == "b.txt" then .body += "\nuse a constant" else . end)' "$returned.multi"))
+[[ "$(val CHANGE "$o")" == 3 ]] || fail "an answer on any edit is for the whole fix: $o"
+ok "seed: every edit of a fix has a note, and an answer on any of them is for the whole fix"
+
+jq '.items += [{id:7, slug:"whole", severity:"suggestion", status:"proposed", finding:"Two changes in one",
+  reason:"Suggest splitting this.", sites:[]}]' "$work/wt-multi.json" > "$work/wt-whole.json"
+o=$(round_cmd seed --dir "$dir" --pass items --items "$work/wt-whole.json") || fail "an item with no site stops the pass: $o"
+[[ "$(val ITEM_POSTS "$o")" == *"7 none"* ]] || fail "an item about the whole change has no line to post on: $o"
+grep -q '^| 7 | whole |' "$root/(context).md" || fail "it is a row in the table: $(cat "$root/(context).md")"
+ok "seed: an item about the change as a whole is a row, and posts nowhere"
+
 round_cmd finish --dir "$dir" >/dev/null
 [[ ! -e "$root" ]] || fail "finish should remove the worktree"
 git -C "$repo" worktree list | grep -q anchor-review-tree && fail "the worktree is still registered"
 ok "finish: the worktree is removed and unregistered"
+
+# What a diff's headers can be misread from: a file the CR adds and the fix
+# deletes, a path with a space, and changed lines that read as `+++ ` or `--- `.
+hdr="$work/hdr"
+git init --quiet -b main "$hdr"
+git -C "$hdr" config user.email t@example.com; git -C "$hdr" config user.name T; git -C "$hdr" config commit.gpgsign false
+seq 1 40 > "$hdr/my file.txt"
+{ seq 1 20; echo '-- old'; seq 22 40; } > "$hdr/q.sql"
+git -C "$hdr" add -A; git -C "$hdr" commit --quiet -m base
+h0=$(git -C "$hdr" rev-parse HEAD)
+sed -i.bak 's/^20$/twenty/' "$hdr/my file.txt"; sed -i.bak -e 's/^19$/nineteen/' -e 's/^35$/thirty-five/' "$hdr/q.sql"
+rm -f "$hdr"/*.bak
+printf 'one\ntwo\n' > "$hdr/added.txt"
+git -C "$hdr" add -A; git -C "$hdr" commit --quiet -m change
+o=$(round_cmd start --repo "$hdr" --base "$h0" --head "$(git -C "$hdr" rev-parse HEAD)" --worktree)
+hdir=$(val ROUND_DIR "$o"); hroot=$(val ROUND_ROOT "$o")
+rm "$hroot/added.txt"
+round_cmd record --dir "$hdir" --id 1 >/dev/null
+sed -i.bak 's/^21$/twenty-one/' "$hroot/my file.txt"; rm -f "$hroot"/*.bak
+round_cmd record --dir "$hdir" --id 2 >/dev/null
+sed -i.bak -e 's/^-- old$/++ new/' -e 's/^36$/thirty-six/' "$hroot/q.sql"; rm -f "$hroot"/*.bak
+round_cmd record --dir "$hdir" --id 3 >/dev/null
+jq -n '{items:[
+  {id:1, slug:"delete", severity:"suggestion", status:"applied", finding:"f", reason:"Suggest deleting it.", sites:[{file:"added.txt", line:1, side:"old"}]},
+  {id:2, slug:"spaced", severity:"suggestion", status:"applied", finding:"g", reason:"Suggest a word.", sites:[{file:"my file.txt", line:21}]},
+  {id:3, slug:"markers", severity:"suggestion", status:"applied", finding:"h", reason:"Suggest both.", sites:[{file:"q.sql", line:21}, {file:"q.sql", line:36}]}]}' > "$work/hdr-items.json"
+o=$(round_cmd seed --dir "$hdir" --pass items --items "$work/hdr-items.json") || fail "a line that reads as a file header stops the pass: $o"
+[[ "$(val ITEM_POSTS "$o")" == $'1 comment\n2 suggestion\n3 comment' ]] || fail "each fix posts on a line the CR shows: $o"
+[[ "$(grep -c '^q\.sql' "$hdir/changed.tsv")" == 4 ]] || fail "each side of both q.sql edits is a changed line: $(cat "$hdir/changed.tsv")"
+o=$(round_cmd suggest --dir "$hdir" --id 2 --forge github)
+[[ "$(val SUGGESTION "$o" | jq -r .file)" == "my file.txt" ]] || fail "a path with a space comes without git's tab: $o"
+round_cmd finish --dir "$hdir" >/dev/null
+ok "seed: a deleted file, a path with a space, and lines that read as headers all keep their places"
 
 # A note stays on the line it concerns, near a change or not, and a whole-file
 # note stays on its file: revdiff's ] stops at each (stop-at-annotations). A
@@ -443,6 +537,7 @@ jq -n '{items:[
   {id:1, slug:"near", severity:"suggestion", status:"proposed", finding:"f", reason:"About line 7.", sites:[{file:"app.sh", line:7}]},
   {id:2, slug:"far", severity:"suggestion", status:"proposed", finding:"g", reason:"About line 18.", sites:[{file:"app.sh", line:18}]},
   {id:3, slug:"whole", severity:"suggestion", status:"proposed", finding:"h", reason:"About other.sh.", sites:[{file:"other.sh"}]},
+  {id:5, slug:"drafts", severity:"suggestion", status:"applied", finding:"j", reason:"The edits.", sites:[{file:"app.sh", line:5}, {file:"app.sh", line:30}]},
   {id:4, slug:"elsewhere", severity:"suggestion", status:"proposed", finding:"i", reason:"About untouched.sh.", sites:[{file:"untouched.sh", line:2}]}]}' > "$work/far-items.json"
 o=$(round_cmd seed --dir "$fdir" --pass items --items "$work/far-items.json")
 fnotes=$(val NOTES "$o"); ftable="$far/(context).md"
@@ -450,18 +545,19 @@ grep -qx '## app.sh:6 ( )' "$fnotes" || fail "a note near a change stays put: $(
 grep -qx '## app.sh:17 ( )' "$fnotes" || fail "a note far from every change stays on its line: $(cat "$fnotes")"
 grep -qx '## other.sh (file-level)' "$fnotes" || fail "a whole-file note stays on its file: $(cat "$fnotes")"
 ! grep -q '^💡 #4 ' "$fnotes" || fail "a note in an unchanged file is not in the diff: $(cat "$fnotes")"
-grep -qF "### 💡 #4 elsewhere · suggestion · proposed at \`untouched.sh:2\`" "$ftable" || fail "the unchanged file's note is in the table: $(cat "$ftable")"
+grep -qF "### 💡 #4 elsewhere at \`untouched.sh:2\`" "$ftable" || fail "the unchanged file's note is in the table: $(cat "$ftable")"
+grep -qx 'About untouched.sh.' "$ftable" || fail "and says why under the excerpt: $(cat "$ftable")"
 grep -qx '>    2  u2' "$ftable" || fail "the table quotes the line the note concerns: $(cat "$ftable")"
 row4=$(grep -n '^| 4 ' "$ftable" | cut -d: -f1)
 jq --argjson n "$row4" '[.[] | {body, target:(if .line == null then "file" else "line" end), file, startLine:.line, endLine:.line, side}]
     + [{body:"drop", target:"line", file:"(context).md", startLine:$n, endLine:$n, side:"new"}]' "$fdir/notes.json" > "$work/far-returned.json"
 o=$(round_cmd read --dir "$fdir" --returned "$work/far-returned.json")
-[[ "$(val DROP "$o")" == 4 && "$(val KEEP "$o")" == "1,2,3" ]] || fail "an unchanged file's item is answered on its row: $o"
+[[ "$(val DROP "$o")" == 4 && "$(val KEEP "$o")" == "1,2,3,5" ]] || fail "an unchanged file's item is answered on its row: $o"
 jq '[.[] | {body, target:(if .line == null then "file" else "line" end), file, startLine:.line, endLine:.line, side}]' "$fdir/notes.json" > "$work/far-kept.json"
 o=$(round_cmd read --dir "$fdir" --returned "$work/far-kept.json")
-[[ "$(val KEEP "$o")" == "1,2,3,4" ]] || fail "an item in the table left alone is kept, not read as a deleted note: $o"
+[[ "$(val KEEP "$o")" == "1,2,3,5,4" ]] || fail "an item in the table left alone is kept, not read as a deleted note: $o"
 [[ "$(jq '.items[] | select(.id == 4) | .notes[0].crLine' "$(val ROUND_READ "$o")")" == 1 ]] \
-  || fail "an unchanged file's item still posts on its own line: $(jq -c '.items[3].notes' "$(val ROUND_READ "$o")")"
+  || fail "an unchanged file's item still posts on its own line: $(jq -c '.items[4].notes' "$(val ROUND_READ "$o")")"
 round_cmd finish --dir "$fdir" >/dev/null
 ok "a note stays on its line or its file, and one in an unchanged file goes to the table and is answered on its row"
 
@@ -578,7 +674,7 @@ o=$(round_cmd seed --dir "$rdir" --pass read || true)
 jq -n '{items:[{id:1, slug:"keep-number", severity:"suggestion", status:"applied", from:"you",
   finding:"Keep 20 a number", reason:"Twenty should stay a number.", sites:[{file:"m.txt", line:20, side:"old"}]}]}' > "$work/rp-items.json"
 o=$(round_cmd seed --dir "$rdir" --pass items --items "$work/rp-items.json") || fail "items pass after a read pass: $o"
-grep -q '^#1 keep-number · suggestion · your note$' "$rdir/notes.md" || fail "an item from a note says so: $(cat "$rdir/notes.md")"
+grep -qx '👤 #1 Twenty should stay a number.' "$rdir/notes.md" || fail "an item from the reviewer's own note opens 👤: $(cat "$rdir/notes.md")"
 grep -q 'has 1 item for you (1 from your notes)' "$rp/(context).md" || fail "the items pass counts the reviewer's notes: $(cat "$rp/(context).md")"
 [[ -f "$rdir/read.read.json" ]] || fail "the read pass's answers are kept aside for finish"
 jq '[.[] | {body, target:"line", file, startLine:.line, endLine:.line, side}]' "$rdir/notes.json" > "$work/rp-ret1.json"

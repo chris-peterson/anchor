@@ -288,14 +288,14 @@ reading the verdict — opening the notes against `RELEASE_NOTES_BASELINE` (the
 empty left-hand side the recon block created):
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill release --probe \
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill release --probe [--repo <checkout>] \
   --files <RELEASE_NOTES_BASELINE> <RELEASE_NOTES_PATH> \
   --title '<repo> <NEW_VERSION> release notes' \
   --detail version=<NEW_VERSION> --detail range=<RELEASE_RANGE>
 ```
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill release --mode <REVIEW_MODE> --files \
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/review-diff.sh" --skill release --mode <REVIEW_MODE> [--repo <checkout>] --files \
   <RELEASE_NOTES_BASELINE> <RELEASE_NOTES_PATH> --name '<repo>@<NEW_VERSION>' \
   --title '<repo> <NEW_VERSION> release notes' \
   --detail version=<NEW_VERSION> --detail range=<RELEASE_RANGE>

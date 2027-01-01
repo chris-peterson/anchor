@@ -116,6 +116,9 @@ behavior, not an independent authority — review them against the source.
   the target repo, where a path relative to the invocation names nothing, and a
   helper that loses one partway has already done the work before it: a commit
   pushed, a CR merged.
+- **[TARGET-13]** Where a skill reviews a draft for a repo other than the working
+  directory's, it shall tell the review which repo the draft is for, and the
+  review shall name that repo, not the session's, wherever it names one.
 
 ### COMMIT — Commit
 
@@ -470,7 +473,10 @@ check.
   not something a reviewer reads the description for. If the forge doesn't take
   a link the approved description left to it, then the system shall add the
   `Depends on` line to the description before writing it (CONFIRM-19), so the
-  CR is never left with no ordering signal.
+  CR is never left with no ordering signal. When the system redrafts the
+  description of an open GitLab CR that carries such a line, it shall treat the
+  CR the line names as a captured predecessor, so the line leaves the
+  description once the forge holds the link.
 - **[PREPARE-13]** When a drafted description is ready, the system shall present it
   to the user in a visual review (the current description vs. the draft, via the
   review wrapper) before any write prompt, and shall write it to the CR on a clean
@@ -509,6 +515,12 @@ check.
   project (below triage access on GitHub, below Developer on GitLab), the system
   shall skip PREPARE-18 and say that it did. A contributor can open a CR from a
   fork (PREPARE-29) into a project whose labels are a maintainer's to set.
+- **[PREPARE-31]** Before a drafted description goes to review, the system shall
+  check it with a script for phrases that say how small the change is (*the only
+  change*, *a one-line fix*, *is the whole change*) and, where the forge supports
+  dependency metadata (GitLab), for a line that repeats it (PREPARE-12), and
+  shall reword or remove each one found. The guide already ruled these out, and
+  descriptions of one-file changes still shipped with them.
 - **[PREPARE-19]** Where the change request resolves an issue on its own forge, the
   system shall reference that issue in the description with the forge's closing
   keyword, so that merging the change request closes the issue.
@@ -636,9 +648,14 @@ ready.
   refuses a write partway, then the system shall report what already posted. The
   system shall anchor a reviewer's note to the side of the CR's diff its line
   belongs to: a line of the CR head on the new side, a line of the CR base on the
-  old side, whichever pass the note was left in.
+  old side, whichever pass the note was left in. On GitLab the system shall take
+  from the diff which sides the line is on, and send the line's number on each
+  (both for an unchanged line) and the file's path before and after the change,
+  since GitLab refuses a position missing either number. A comment on a removed
+  line of a renamed file shall be anchored under the file's new name, the one a
+  reviewer sees it by.
 - **[REVIEW-09]** The system shall obtain the user's approval of the exact text
-  of every comment, and of the overall comment where the user wrote one, before
+  of every comment, and of the general comment where the user wrote one, before
   posting any of them, as a batch review (one file per comment) however few
   there are, and shall never print the comments in the reply and ask whether to
   post them all or one at a time. A reply holding the comments is scrollback the
@@ -654,8 +671,13 @@ ready.
   single forge submission where the forge provides one, and where the forge
   refuses a write partway shall post the rest one named comment at a time.
 - **[REVIEW-13]** The system shall not record a forge review verdict — approving
-  or requesting changes as a CR state — and shall report that act as the user's,
-  naming the invocation.
+  or requesting changes as a CR state. Where the review posted comments, the
+  system shall report them as the changes the user asked the author for, shall
+  not suggest approving, and shall raise the forge's own state only where a
+  critical comment posted, as the user's to set. Where the review found nothing
+  to post, it shall name the command that approves. Told that they haven't
+  requested changes just after sending some, a user can't tell what the review
+  did.
 - **[REVIEW-14]** The system shall build the previewed text and the posted text
   from one findings document through one code path, so that what the user
   approved is what lands.
@@ -698,10 +720,19 @@ ready.
   be written as code, critical or suggestion, and shall record each drafted
   item's change on its own, so that one item can be reverted without the others.
   A draft is not kept until the user keeps it (REVIEW-20, REVIEW-21).
-- **[REVIEW-20]** Before the review opens, the system shall seed one note for
-  every item, on its first site and naming its other sites, headed with the
-  item's id, slug, and severity and,
-  for an unapplied item, its status, and shall write a table of the items beside
+- **[REVIEW-20]** Before the review opens, the system shall seed a note for
+  every item, on its first site and naming its other sites, opening with the
+  item's id and running straight into its reason, and on each other edit of a
+  drafted fix a short note with the item's id, which edit of how many it is, and
+  the line the first note shows on. Between the id and the reason a note shall
+  carry only what sets it apart: a severity other than suggestion, and an
+  unapplied item's status. revdiff's annotation list shows the opening of each
+  note and cuts the rest, so a slug and a severity repeated down it push out the
+  reasons the reviewer is scanning for; the table holds both. It shall refuse to
+  open an items pass holding a drafted edit with no note on it, naming the edit's
+  line, a file the user edited in an earlier pass aside: an edit nothing explains
+  reads as a change someone made rather than one the agent suggests. It shall
+  write a table of the items beside
   the diff that is never committed. It shall refuse to open a review over a note
   revdiff would drop, so that a missing note always means the user removed it.
   The round shall be reviewed in up to two passes: on the first round, the
@@ -715,15 +746,17 @@ ready.
   read it again to find the two lines this round changed. Each pass's table
   shall open by saying whether its diff is the
   change as written or the agent's drafts alone. An item drafted from a
-  note the user left in the read pass shall say so in its note. A draft read inside a
+  note the user left in the read pass shall be told from the agent's by its
+  note's marker (UX-13). A draft read inside a
   large CR's diff is hard to tell from the change it comments on, so each item is
   decided before the change is judged as it will land. A note on a line of a file
   its pass doesn't change goes in the table with an excerpt of that line (UX-10).
 - **[REVIEW-21]** When the review closes, the system shall read each item's fate
   from its note: left as seeded or answered with a yes (`ok`, `yes`, `apply`,
-  👍) keeps it, deleted or answered with a drop word (`drop`, `ignore`,
-  `leave`, `no`) drops and reverts it, and anything else written on it changes
-  it. An answer is read where the note sat, whether or not it kept the item's
+  👍, or a bare `+`) keeps it, deleted or answered with a drop word (`drop`,
+  `ignore`, `leave`, `no`, or a bare `-`) drops and reverts it, and anything else
+  written on it changes it. Where a fix has a note on each of its edits, an
+  answer on any of them shall be for the whole fix. An answer is read where the note sat, whether or not it kept the item's
   header. A deleted row drops the item, and an edited or annotated row changes
   it. A file the user edited from inside the review shall be kept as the user's
   own fix.
@@ -734,7 +767,13 @@ ready.
   it maps to in the CR head. The items pass shall diff from the CR head, so it
   shows the drafted fixes as code and none of the CR's own change, each with
   its item's note headed 💡 on its drafted lines, and the review shall not
-  show the change with the fixes in it. The user has read the change in the read pass, so showing it
+  show the change with the fixes in it. Each item's note and row shall say what
+  the item posts as if it is kept: a suggestion block, a comment (for a fix, with
+  the reason it can't be a block), or nothing, where the CR's diff shows no line
+  of it. The table shall say that the edits are in a copy of the branch and none
+  is committed or pushed. A diff of edits looks like work done on the author's
+  branch, so a reviewer who isn't told otherwise can't tell a proposal from a
+  push. The user has read the change in the read pass, so showing it
   again buries the suggestions, and a note revdiff places on a line the diff
   doesn't change is one the reviewer can pass without seeing; a fix ships only
   if the author takes it, so the CR with the fixes in it is not a change anyone
@@ -910,10 +949,10 @@ ready.
 - **[REVIEW-39]** The system shall post a comment only where it asks the author
   to change a line or to explain one, anchored to that line (REVIEW-08). It
   shall not draft or post a summary of the review, praise, agreement with
-  another reviewer, *lgtm*, or any comment with no line to sit on. An overall
+  another reviewer, *lgtm*, or any comment with no line to sit on. A general
   comment is the user's to write: the batch of comments (REVIEW-09) shall hold a
-  place for one, which posts as the user wrote it and posts nothing left as it
-  was. A comment the author can't act on costs them the time to read it, under
+  place for one, which posts as the user wrote it (REVIEW-43) and posts nothing
+  left as it was. A comment the author can't act on costs them the time to read it, under
   the user's name.
 - **[REVIEW-40]** When a review pass or batch closes with a note from the user
   that asks something (a `?` ending a sentence anywhere in it, outside code),
@@ -937,7 +976,10 @@ ready.
   what the review already showed (the size of each round, what each round
   fixed, the Review status the CR's description carries) or list what did not
   happen. The user read every round as it happened, and a recap of it buries
-  the one line they need: where it landed and what is still theirs.
+  the one line they need: where it landed and what is still theirs. Whoever's
+  CR it was, the report shall not mention the system's own bookkeeping (the
+  Review status section, the round's state, a worktree and its removal) unless a
+  failure in it leaves the user something to do.
 - **[REVIEW-42]** In the batch of comments (REVIEW-09), the system shall hold
   each comment's site (file, lines, side) in a field apart from its text, shall
   say on each comment that no note posts, and shall post the text below the
@@ -945,6 +987,12 @@ ready.
   redraft the comment at that site in another batch. In revdiff a note and a
   comment look alike, so a batch that mixes them leaves the user unsure which
   words go out under their name.
+- **[REVIEW-43]** Where the user's general comment (REVIEW-39) asks something or
+  runs past one line, the system shall post nothing in the batch until it has
+  asked the user what they meant: the comment for the author as written, a
+  question or instruction for the agent, or some of each. The place for a
+  comment on the whole CR is also the nearest place to write to the agent about
+  the whole CR, and text meant for one must not post to the other.
 
 
 ### FEEDBACK — Resolve feedback
@@ -1868,9 +1916,10 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-25d]** The system shall hand the host a one-line label for the review,
   `<project>: review: <subject>`, and a zellij pane shall take it as its name.
   The project is the repo under review, or, for a batch laid out in a scratch
-  repo, the repo the batch was asked for from. The subject is the review's
+  repo, the repo the batch was asked for from, or, for a drafted file, the repo
+  its caller names. The subject is the review's
   title, without a leading `Review of` or this project's own name before a
-  `#<number>` or `!<number>`. A user running several sessions can have several
+  `#<number>`, `!<number>`, or `: `. A user running several sessions can have several
   reviews waiting, and a name they share says neither which project one belongs
   to nor what it asks them to read.
 - **[DIFF-25e]** Where a click outside the review can hide it while it is still
@@ -1981,8 +2030,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-51]** When a review of items (a batch, a review round's items pass)
   closes, answered or not, the system shall confirm in the same pane before it
   closes: a box centered in the pane titled "Confirm", counting what the answers
-  decide (accept, edit, skip, and new, a count of zero left out) by the item
-  script's own reading of them, and offering Confirm, Stop, and Go back, taking
+  decide (accept, edit, skip, new, and, for a general comment held under
+  REVIEW-43, clarify, a count of zero left out) by the item script's own reading
+  of them, and offering Confirm, Stop, and Go back, taking
   `Z`, `z`, or Enter as Confirm, `Q` or `q` as Stop, and Esc as Go back, the box
   drawn and clicked as DIFF-49's. Confirm shall read as `approved` with the
   answers riding along, and Stop as `rejected`, over any choice a note made;
@@ -2143,7 +2193,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
 - **[DIFF-40]** Where a `diff` review's context file states what quitting does,
   the system shall put where the change sits (the repo and the base, as links;
   the repo named as `origin` names it, else for the main checkout, never for a
-  linked worktree's directory, which is named for the worktree)
+  linked worktree's directory, which is named for the worktree; a repo the
+  caller names that isn't the checkout's goes without a link, since the only one
+  at hand is another project's)
   and the change's size directly under the title, the base as `@` and its
   link; then the instructions, in one Review box drawn in solid lines with its
   name in the top edge and a blank line on either side, holding the ways of
@@ -2168,8 +2220,10 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   question in a note, its `ZZ` done with nothing to add and its `ZQ` stopping
   the review. A review of items (a batch, a round's items pass) shall carry
   one box for both kinds: answer each item on its note
-  (accept it by doing nothing, edit it by saying what they want instead, skip
-  it by saying `skip`) and note anywhere else to add something new; and `q`
+  (accept it by doing nothing or saying `+`, edit it by saying what they want
+  instead, skip it by saying `-` or `skip`, or in an items pass, where a deleted
+  note drops its item, by deleting the note, with the key revdiff binds to that)
+  and note anywhere else to add something new; and `q`
   alone in the done section, done then confirm (DIFF-51), since the confirm
   dialog asks. A reply review (DIFF-37) shall put its table of replies between
   the size and the box.
@@ -2244,6 +2298,10 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   keys, and Review box as any other (DIFF-36, DIFF-40, DIFF-42). A single drafted
   description, issue body, or release notes is what the reviewer sends out under
   their name, so it needs what approving does stated as much as a changeset does.
+- **[DIFF-53]** Where a caller preloads notes into a review or writes its context
+  file, the system shall save the notes the reviewer left to a file and report
+  its path, whether or not any note was preloaded, leaving out the note that
+  chose the verdict.
 
 ### CONFIG — Configuration
 
@@ -2751,7 +2809,9 @@ changes there is exit 3, which reopens the review in `diff` (DIFF-39).
   saying what kind of note it is: 🤖 where the agent describes (context on its
   own change, an answer to the reviewer's note, what a batch item is), 💡 where
   it suggests an action for the user to take (an item to keep or drop, a comment
-  to post). A note in the user's own words carries neither. Where the review
+  to post), 👤 where it shows the user their own words (an item made from their
+  note, a comment of theirs about to post, what a reply answers). The system
+  shall mark the user's words the same way where it echoes them in chat. Where the review
   tool has a single marker of its own for every note, the system shall turn it
   off, and shall take its marker back off a note the reviewer returns. One
   marker for every note can't tell the reviewer which notes ask something of
@@ -2805,8 +2865,8 @@ govern what the user must have read before that happens.
 - **[CONFIRM-12]** When a batch review closes, the system shall decide each
   item's outcome deterministically in a script: an item left as it was is kept,
   an item whose file the reviewer edited publishes their text verbatim, an item
-  whose note is answered with a drop word (`drop`, `no`, `skip`) or whose row
-  was deleted is dropped, one answered with a yes (`ok`, `lgtm`, 👍) is kept,
+  whose note is answered with a drop word (`drop`, `no`, `skip`, `-`) or whose row
+  was deleted is dropped, one answered with a yes (`ok`, `lgtm`, 👍, `+`) is kept,
   and an item carrying any other new or edited note is redrafted into a further
   round. Kept and edited items publish only on an `approved` review (DIFF-42);
   on `changes-requested` every item not dropped goes into the further round.
